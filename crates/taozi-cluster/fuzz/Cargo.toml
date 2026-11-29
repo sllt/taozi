@@ -1,0 +1,37 @@
+[package]
+name = "taozi-cluster-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+members = ["."]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+taozi = { path = "../../.." }
+taozi-cluster = { path = ".." }
+
+[[bin]]
+name = "fuzz_control_frame"
+path = "fuzz_targets/fuzz_control_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_inbox_frame"
+path = "fuzz_targets/fuzz_inbox_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_reply_and_stream"
+path = "fuzz_targets/fuzz_reply_and_stream.rs"
+test = false
+doc = false
+bench = false

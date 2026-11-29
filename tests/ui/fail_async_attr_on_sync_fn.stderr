@@ -1,0 +1,5 @@
+error: #[message(async)] and #[message(local_async)] require an `async fn` method
+ --> tests/ui/fail_async_attr_on_sync_fn.rs:9:9
+  |
+9 |     pub fn not_async(&mut self) -> u64 {
+  |         ^^

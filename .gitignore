@@ -1,0 +1,24 @@
+# Local tools and editor settings
+.DS_Store
+/.vscode/
+/.idea/
+/.local/
+/.references/
+
+# Rust build, lockfile (library workspace), coverage, fuzz and profiling output
+/target/
+**/Cargo.lock
+**/fuzz/corpus/
+**/fuzz/artifacts/
+*.profraw
+*.profdata
+lcov.info
+
+# Local benchmarks and validation records
+/benches/results/
+**/results/
+
+# Local development notes (excluded from public commits)
+/AGENTS.md
+/TODO.md
+/DESIGN.md

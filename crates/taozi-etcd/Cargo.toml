@@ -1,0 +1,33 @@
+[package]
+name = "taozi-etcd"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Strong-consistency anti-split-brain etcd v3 cluster directory for taozi"
+readme = "README.md"
+keywords = ["actor", "etcd", "cluster", "distributed", "taozi"]
+categories = ["asynchronous", "concurrency", "network-programming"]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[dependencies]
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+taozi = { version = "0.1.0", path = "../.." }
+taozi-cluster = { version = "0.1.0", path = "../taozi-cluster" }
+thiserror = "2"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
+
+[dev-dependencies]
+taozi-cluster = { path = "../taozi-cluster", features = ["test-pki"] }
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }

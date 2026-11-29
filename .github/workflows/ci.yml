@@ -1,0 +1,156 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  clippy:
+    name: Clippy (All Gates)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Workspace clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Cluster test-pki clippy
+        run: cargo clippy -p taozi-cluster --all-targets --features test-pki -- -D warnings
+      - name: Loom cfg clippy
+        env:
+          RUSTFLAGS: "--cfg loom"
+        run: cargo clippy -p taozi --all-targets -- -D warnings
+
+  test:
+    name: Test & Examples (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Workspace tests (unit, integration, trybuild, doc-tests)
+        run: cargo test --workspace
+      - name: Run all 18 runnable examples
+        run: |
+          for ex in \
+            basic \
+            macro_messages \
+            pinned_non_send \
+            dual_mode_orderbook \
+            forward \
+            forward_with_fallback \
+            defer_and_pipe \
+            timers_and_sender \
+            registry \
+            supervision_and_observe \
+            supervision_strategies \
+            pool \
+            pubsub \
+            broker \
+            stream_attach; do
+            cargo run --example "$ex"
+          done
+          cargo run -p taozi-cluster --features test-pki --example quic_cluster
+          cargo run -p taozi-erlang --example gen_server_bridge
+          cargo run -p taozi-observer --example live_observer -- --demo
+
+  msrv:
+    name: MSRV (Rust 1.88.0)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Check workspace & examples on MSRV 1.88.0
+        run: cargo check --workspace --all-targets
+      - name: Test workspace on MSRV 1.88.0
+        run: cargo test --workspace
+
+  rustdoc:
+    name: Rustdoc
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build docs with -D warnings
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --workspace --no-deps
+
+  loom:
+    name: Loom Exhaustive Concurrency
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run Loom proofs
+        env:
+          RUSTFLAGS: "--cfg loom"
+        run: cargo test -p taozi --test loom_call_slot --test loom_scheduler --release
+
+  miri:
+    name: Miri (Stacked & Tree Borrows)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri
+      - uses: Swatinem/rust-cache@v2
+      - name: Miri Stacked Borrows (envelope::sbo & call::slot)
+        run: cargo +nightly miri test -p taozi --lib -- envelope::sbo call::slot
+      - name: Miri Tree Borrows (envelope::sbo & call::slot)
+        env:
+          MIRIFLAGS: "-Zmiri-tree-borrows"
+        run: cargo +nightly miri test -p taozi --lib -- envelope::sbo call::slot
+
+  beam-interop:
+    name: Real Erlang/OTP 27 BEAM Interop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build taozi-beam-interop harness
+        run: cargo build -p taozi-erlang --bin taozi-beam-interop
+      - name: Run real OTP 27 BEAM container interop smoke test
+        run: |
+          set -euo pipefail
+          docker run -d --rm --name taozi-epmd --network host erlang:27-alpine epmd -d
+          trap 'docker rm -f taozi-epmd >/dev/null 2>&1 || true; kill "${HARNESS_PID:-}" >/dev/null 2>&1 || true' EXIT
+          sleep 1
+          ./target/debug/taozi-beam-interop rust@127.0.0.1 beam@127.0.0.1 taozi_otp_cookie 4369 > /tmp/harness.log 2>&1 &
+          HARNESS_PID=$!
+          for _ in $(seq 1 50); do
+            if grep -q '^READY ' /tmp/harness.log; then break; fi
+            sleep 0.2
+          done
+          cat /tmp/harness.log
+          grep -q '^READY ' /tmp/harness.log
+          docker run --rm --network host erlang:27-alpine erl -noshell -name beam@127.0.0.1 -setcookie taozi_otp_cookie -eval '
+            pong = net_adm:ping('\''rust@127.0.0.1'\''),
+            {ok, 1} = gen_server:call({book_btc, '\''rust@127.0.0.1'\''}, {place_bid, 65000, 2}, 5000),
+            {error, no_liquidity} = gen_server:call({book_btc, '\''rust@127.0.0.1'\''}, {place_bid, 65000, 0}, 5000),
+            1 = gen_server:call({book_btc, '\''rust@127.0.0.1'\''}, depth, 5000),
+            Big = binary:copy(<<42>>, 262144),
+            {ok, Big} = gen_server:call({shared_echo, '\''rust@127.0.0.1'\''}, {echo_bytes, Big}, 5000),
+            io:format("OTP_27_INTEROP_OK~n"),
+            init:stop(0).
+          '

@@ -1,0 +1,41 @@
+name: Fuzz Smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      seconds_per_target:
+        description: "Fuzz duration in seconds per target"
+        required: false
+        default: "20"
+  schedule:
+    - cron: "0 4 * * 1"
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fuzz:
+    name: ASan Fuzz (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dir: crates/taozi-cluster
+            target: fuzz_control_frame
+          - dir: crates/taozi-cluster
+            target: fuzz_inbox_frame
+          - dir: crates/taozi-cluster
+            target: fuzz_reply_and_stream
+          - dir: crates/erlang-dist
+            target: fuzz_etf_decode
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+      - name: Run ${{ matrix.target }}
+        working-directory: ${{ matrix.dir }}
+        run: |
+          SECS="${{ inputs.seconds_per_target || '20' }}"
+          cargo +nightly fuzz run "${{ matrix.target }}" -- -max_total_time="$SECS"

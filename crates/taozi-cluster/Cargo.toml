@@ -1,0 +1,50 @@
+[package]
+name = "taozi-cluster"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Pure-Rust QUIC + mTLS 1.3 + postcard distributed cluster layer for taozi"
+readme = "README.md"
+keywords = ["actor", "quic", "cluster", "distributed", "taozi"]
+categories = ["asynchronous", "concurrency", "network-programming"]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[features]
+default = []
+test-pki = ["dep:rcgen"]
+
+[dependencies]
+postcard = { version = "1", features = ["alloc"] }
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+rcgen = { version = "0.13", optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls-pki-types = "1"
+serde = { version = "1", features = ["derive"] }
+taozi = { version = "0.1.0", path = "../.." }
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
+
+[dev-dependencies]
+rcgen = "0.13"
+taozi-cluster = { path = ".", features = ["test-pki"] }
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
+
+[[bin]]
+name = "taozi-cluster-stress"
+path = "src/bin/dual_proc_stress.rs"
+required-features = ["test-pki"]
+
+[[example]]
+name = "quic_cluster"
+path = "examples/quic_cluster.rs"
+required-features = ["test-pki"]

@@ -1,0 +1,26 @@
+[workspace]
+
+[package]
+name = "taozi-compare-suite"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+default = []
+# Enable only for steady-state `alloc/op` verification so default throughput and
+# tail-latency runs use the bare OS `System` allocator with zero global-atomic
+# cross-thread contention on allocating baselines (Kameo / Ractor).
+alloc-audit = ["dep:stats_alloc"]
+
+[dependencies]
+taozi = { path = "../.." }
+kameo = "0.22.2"
+ractor = "0.16.6"
+tokio = { version = "1", features = ["full"] }
+stats_alloc = { version = "0.1.10", optional = true }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

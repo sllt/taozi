@@ -1,0 +1,34 @@
+[package]
+name = "taozi-erlang"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Zero-boilerplate bidirectional gen_server bridge between taozi dual-mode actors and Erlang/OTP BEAM nodes"
+readme = "README.md"
+keywords = ["actor", "erlang", "otp", "beam", "gen_server"]
+categories = ["asynchronous", "concurrency", "network-programming"]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[dependencies]
+erlang-dist = { version = "0.1.0", path = "../erlang-dist" }
+serde = { version = "1", features = ["derive"] }
+taozi = { version = "0.1.0", path = "../.." }
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
+
+[[bin]]
+name = "taozi-beam-interop"
+path = "src/bin/beam_interop_harness.rs"

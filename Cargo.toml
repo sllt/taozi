@@ -1,0 +1,53 @@
+[workspace]
+resolver = "2"
+members = [".", "crates/taozi-macros", "crates/taozi-cluster", "crates/taozi-etcd", "crates/erlang-dist", "crates/taozi-erlang", "crates/taozi-observer"]
+exclude = ["benches/compare_suite", "crates/taozi-cluster/fuzz", "crates/erlang-dist/fuzz"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+repository = "https://github.com/sllt/taozi"
+
+[package]
+name = "taozi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Dual-mode (shared & thread-per-core) fault-tolerant actor runtime for Rust"
+readme = "README.md"
+keywords = ["actor", "concurrency", "tokio", "otp", "erlang"]
+categories = ["asynchronous", "concurrency", "network-programming"]
+
+[lints.rust]
+# `deny` at `taozi` crate root allows `#[allow(unsafe_code)]` ONLY in the two
+# Miri/Loom-verified primitive modules (`envelope::sbo` and `call::slot`);
+# all safe leaf modules, integration tests, and future crates enforce `#![forbid(unsafe_code)]`.
+unsafe_code = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[dependencies]
+arc-swap = "1"
+core_affinity = "0.8"
+crossbeam-queue = "0.3"
+slab = "0.4"
+taozi-macros = { version = "0.1.0", path = "crates/taozi-macros" }
+thiserror = "2"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
+trybuild = "1"
+
+[target.'cfg(loom)'.dependencies]
+loom = "0.7"
