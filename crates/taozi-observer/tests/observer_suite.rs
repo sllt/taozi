@@ -588,14 +588,15 @@ async fn gate_1_and_3_stats_deadlock_inspector_web_and_ratatui() {
     assert!(sys.diagnostics_timing_enabled());
 
     assert_eq!(book_ref.call(AddBid { price: 71_000 }).await.unwrap(), 2);
-    let snap_timed = sys.stats_snapshot();
-    let book_timed_stats = snap_timed
-        .actors
-        .iter()
-        .find(|a| a.pid == *restarted_book.pid())
-        .unwrap();
     assert!(
-        book_timed_stats.total_turn_nanos > 0 && book_timed_stats.max_turn_nanos > 0,
+        wait_until(Duration::from_secs(2), || {
+            sys.stats_snapshot()
+                .actors
+                .iter()
+                .find(|a| a.pid == *restarted_book.pid())
+                .is_some_and(|a| a.total_turn_nanos > 0 && a.max_turn_nanos > 0)
+        })
+        .await,
         "enabling diagnostics timing MUST record real turn nanos"
     );
 

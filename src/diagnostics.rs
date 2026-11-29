@@ -961,7 +961,7 @@ mod tests {
         }
         let start = Instant::now();
         let cycles = find_elementary_cycles(&edges);
-        assert!(cycles.is_empty());
+        assert_eq!(cycles.len(), 0);
         assert!(
             start.elapsed() < std::time::Duration::from_millis(200),
             "50-stage diamond DAG must complete in O(V+E), took {:?}",
@@ -982,8 +982,7 @@ mod tests {
         }
         let start = Instant::now();
         let cycles = find_elementary_cycles(&edges);
-        assert!(!cycles.is_empty());
-        assert!(cycles.len() <= MAX_REPORTED_CYCLES);
+        assert!((1..=MAX_REPORTED_CYCLES).contains(&cycles.len()));
         assert!(start.elapsed() < std::time::Duration::from_millis(200));
     }
 }

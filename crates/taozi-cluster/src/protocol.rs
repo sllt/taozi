@@ -809,7 +809,7 @@ mod tests {
         let encoded = encode_frame(&hello, DEFAULT_MAX_FRAME_BYTES).unwrap();
         let (decoded, rest) = decode_framed_control(&encoded, DEFAULT_MAX_FRAME_BYTES).unwrap();
         assert_eq!(decoded, hello);
-        assert!(rest.is_empty());
+        assert_eq!(rest, []);
 
         // Oversized length prefix MUST fail before allocating.
         let huge = [0xFFu8, 0xFF, 0xFF, 0xFF, 0, 1, 2];

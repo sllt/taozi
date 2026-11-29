@@ -119,7 +119,12 @@ beam_coord_loop(RustNode) ->
 wait_incarnation(_RustNode, _Target, 0) ->
     error(restart_timeout);
 wait_incarnation(RustNode, Target, Attempts) ->
-    case gen_server:call({book_btc, RustNode}, incarnation, 2000) of
+    Res = try
+        gen_server:call({book_btc, RustNode}, incarnation, 2000)
+    catch
+        exit:_ -> retrying
+    end,
+    case Res of
         Target -> ok;
         _ ->
             timer:sleep(20),

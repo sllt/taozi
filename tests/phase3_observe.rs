@@ -571,8 +571,9 @@ async fn demonitor_synchronously_flushes_already_queued_down_on_shared_and_pinne
     call_task_a.await.unwrap().unwrap();
     // Process one more round-trip to be 100% certain `sys_queue` has been drained.
     shared_watcher.call(Ping).await.unwrap();
-    assert!(
-        sw_signals.lock().unwrap().is_empty(),
+    assert_eq!(
+        sw_signals.lock().unwrap().len(),
+        0,
         "demonitor(flush) must suppress already-queued Signal::Down on Shared actor"
     );
 
@@ -629,8 +630,9 @@ async fn demonitor_synchronously_flushes_already_queued_down_on_shared_and_pinne
     gate_b.open();
     call_task_b.await.unwrap().unwrap();
     pinned_watcher.call(Ping).await.unwrap();
-    assert!(
-        pw_signals.lock().unwrap().is_empty(),
+    assert_eq!(
+        pw_signals.lock().unwrap().len(),
+        0,
         "demonitor(flush) must suppress already-queued Signal::Down on Pinned actor"
     );
 

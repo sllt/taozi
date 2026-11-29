@@ -731,8 +731,9 @@ async fn remote_monitor_demonitor_link_unlink_and_node_unreachable_on_disconnect
     tokio::time::sleep(Duration::from_millis(40)).await;
     let _ = linked_b.call(Crash).await;
     tokio::time::sleep(Duration::from_millis(80)).await;
-    assert!(
-        sigs_a2.lock().unwrap().is_empty(),
+    assert_eq!(
+        sigs_a2.lock().unwrap().len(),
+        0,
         "unlinked peer MUST NOT receive Exit"
     );
 
@@ -1046,8 +1047,9 @@ async fn review_p0_1_and_p0_2_multi_node_monitor_isolation_and_bidirectional_lin
         Signal::Down(Down { monitor_ref, .. }) if *monitor_ref == mref_b
     ));
     tokio::time::sleep(Duration::from_millis(40)).await;
-    assert!(
-        sigs_a.lock().unwrap().is_empty(),
+    assert_eq!(
+        sigs_a.lock().unwrap().len(),
+        0,
         "demonitored watcher_a MUST NOT receive Down"
     );
 
