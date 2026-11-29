@@ -1,90 +1,180 @@
 # Taozi (`taozi`)
 
-**Taozi** is a pure-Rust (Edition 2024, MSRV `1.88+`) dual-mode, fault-tolerant distributed Actor runtime that unifies **Tokio multi-thread work-stealing (`Shared`)** and **thread-per-core CPU-pinned `!Send` shards (`Pinned`)** behind one strongly-typed API, with optional **QUIC mTLS 1.3 clustering**, **anti-split-brain `etcd` routing**, **native Erlang/OTP Distribution v6 + `gen_server` interop**, and **zero-nesting observability (Tracing, Web, Ratatui TUI)**.
+[![CI](https://github.com/sllt/taozi/actions/workflows/ci.yml/badge.svg)](https://github.com/sllt/taozi/actions/workflows/ci.yml)
+[![Rust 1.88+](https://img.shields.io/badge/MSRV-1.88%2B-orange.svg)](https://www.rust-lang.org)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+**Taozi** is a pure-Rust, Tokio-native, fault-tolerant distributed Actor runtime.
+
+It gives you the ergonomic typed-method developer experience of modern Rust actor libraries, while unifying **Tokio multi-thread work-stealing (`Shared`)** and **CPU-pinned `!Send` thread-per-core shards (`Pinned`)** behind one identical API — plus optional **mTLS 1.3 QUIC clustering**, **anti-split-brain `etcd` routing**, **native Erlang/OTP `gen_server` interop**, and **built-in Web / TUI observability**.
 
 ---
 
-## Core Design Highlights
+## Getting Started
 
-- **Zero-Boilerplate Typed Macros & Zero-Alloc Core (`#[derive(Actor)]`, `#[messages]`)**
-  - Write ordinary Rust methods; `#[messages]` generates strongly typed message structs, optional closed monomorphic enums (0 vtable, 0 boxing), and automatic return-type deduction — **no `#[derive(Reply)]` required** (return any third-party `Send + 'static` type directly).
-  - Open extension mode uses a **32-byte fixed `DynEnvelope`** with 24B inline SBO (even `String` / `Vec<u8>` calls stay **0 heap allocations** in steady state) and a single-atomic 6-bit **`RawCallSlot`** pool.
-- **Unified Dual-Mode Scheduler (`Shared` + `Pinned !Send`)**
-  - `pub trait Actor: Sized + 'static` does **not** require `Send`.
-  - **Tier A (`Shared`)**: elastic Tokio work-stealing pool with 16-message lock-free batching, stealable `run-next` handoff, and async checkout (`#[message(async)]`).
-  - **Tier B (`Pinned`)**: CPU-pinned OS threads running `current_thread` Tokio + `LocalSet`. Actors can hold `!Send` state (`Rc<RefCell<...>>`, thread-local arenas, embedded VMs) with **0-lock, 0-atomic same-core queues** and coalesced cross-core wakeups, while all external threads hold the exact same `Clone + Send + Sync` `ActorPid<A>` / `ActorRef<A>` handles under **`#![forbid(unsafe_code)]`**.
-- **Tri-Channel Isolation, Drop-Outside-Lock & Poisoned State Isolation**
-  - Physically isolated `sys_queue`, bounded business mailbox, and bypass reply channels (`RawCallSlot` / QUIC Reply stream): 100% full business mailboxes never block `Stop`, `Down`, `Exit`, `Inspect`, or `Call` replies.
-  - Business errors (`Message::Reject`) never crash actors; `panic!` marks the actor **`Poisoned`**, skips `on_stop(&mut self)`, passes `None` to `on_undelivered`, and destroys state outside all runtime locks before supervision restarts a fresh incarnation.
-- **Cross-Mode Supervision, `Monitor` / `Link` & Zero Global Singletons**
-  - `Shared` supervisors transparently supervise `Pinned` `!Send` children (and vice versa) with `OneForOne` / `OneForAll` / `RestForOne`, sliding-window budgets, strict reverse-order async shutdown, `Unresponsive` path isolation, and lossless `PreserveRef` mailbox handoff.
-  - Multiple isolated `ActorSystem` and `ErlangNode` instances coexist cleanly in one process.
-- **Strict `unsafe` Boundary**
-  - Root `taozi` enforces `unsafe_code = "deny"` — `unsafe` is permitted **only** inside two Miri (Stacked & Tree Borrows) + Loom exhaustively verified primitive modules (`envelope::sbo` and `call::slot`). Every other module, test, example, and sub-crate enforces **`#![forbid(unsafe_code)]`**.
+Add `taozi` and `tokio` to your `Cargo.toml` (requires Rust `1.88+`, Edition 2024):
+
+```toml
+[dependencies]
+taozi = "0.1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+```
 
 ---
 
-## Quick Start
+## Basic Example
+
+### 1. Define an Actor and its Messages
+
+Write normal Rust methods inside `#[messages]`. Taozi automatically turns each method (such as `fn inc(&mut self, amount: i64) -> i64`) into a typed message struct (`Inc { amount: i64 }`) — **no `#[derive(Reply)]` required** and **no mandatory `async fn`** for pure in-memory logic:
 
 ```rust
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::time::Duration;
 use taozi::prelude::*;
 
-#[derive(Debug, PartialEq, Eq)]
-pub struct InsufficientQty;
-
-/// Tier B (`Pinned`) `!Send` actor holding `Rc<RefCell<...>>` — zero locks, zero atomics on core!
-#[derive(Actor)]
-pub struct OrderBook {
-    bids: Rc<RefCell<Vec<(u64, u64)>>>,
+#[derive(Actor, Default)]
+struct Counter {
+    count: i64,
 }
 
 #[messages]
-impl OrderBook {
-    pub fn place_bid(&mut self, price: u64, qty: u64) -> Result<usize, InsufficientQty> {
-        if qty == 0 {
-            return Err(InsufficientQty); // Business Reject: never crashes the actor!
-        }
-        let mut bids = self.bids.borrow_mut();
-        bids.push((price, qty));
-        Ok(bids.len())
+impl Counter {
+    /// Generates `Inc { amount: i64 }` returning `i64`
+    pub fn inc(&mut self, amount: i64) -> i64 {
+        self.count += amount;
+        self.count
     }
 
-    pub fn best_bid(&self) -> Option<u64> {
-        self.bids.borrow().iter().map(|(p, _)| *p).max()
+    /// Opt-in async handler only when you actually `.await`
+    #[message(async)]
+    pub async fn delayed_inc(&mut self, amount: i64) -> i64 {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        self.count += amount;
+        self.count
     }
 }
+```
+
+> Prefer zero macros? You can also implement `impl Actor` and `impl Message<Inc>` by hand — see [`examples/basic.rs`](examples/basic.rs).
+
+### 2. Spawn and Interact with the Actor
+
+```rust
+use std::time::Duration;
+use taozi::prelude::*;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let sys = ActorSystem::try_builder("node_a")?
-        .worker_count(2)
-        .pinned_shards(2)
-        .build();
+    // Explicit, isolated ActorSystem (zero hidden global singletons)
+    let sys = ActorSystem::local();
+    let counter = sys.spawn_default::<Counter>().await?;
 
-    let book = sys
-        .spawn_pinned(
-            ShardId(0),
-            || OrderBook {
-                bids: Rc::new(RefCell::new(Vec::new())),
-            },
-            SpawnOptions::new().with_name("book_btc"),
-        )
-        .await?;
+    // Request/reply (`call`): zero heap allocations in steady state
+    let count = counter.call(Inc { amount: 42 }).await?;
+    assert_eq!(count, 42);
 
-    assert_eq!(book.call(PlaceBid { price: 65_000, qty: 2 }).await?, 1);
-    assert!(matches!(
-        book.call(PlaceBid { price: 65_000, qty: 0 }).await,
-        Err(CallError::Rejected(InsufficientQty))
-    ));
-    assert_eq!(book.call(BestBid).await?, Some(65_000));
+    // Fire-and-forget (`send`): synchronous & non-blocking (use `send_wait().await` for backpressure)
+    counter.send(Inc { amount: 8 })?;
 
-    sys.shutdown(Duration::from_secs(3)).await?;
+    // Async handler (`call_async`)
+    let count = counter.call_async(DelayedInc { amount: 10 }).await?;
+    assert_eq!(count, 60);
+
+    sys.shutdown(Duration::from_secs(2)).await?;
     Ok(())
 }
 ```
+
+---
+
+## Going Further
+
+### Thread-per-Core `!Send` Actors (`Pinned` Mode)
+
+Need maximum single-core throughput or `!Send` state like `Rc<RefCell<...>>` / embedded VMs? Spawn onto a CPU-pinned shard — **every caller still uses the exact same `Send + Sync` `ActorPid` / `.call(...)` API**, under `#![forbid(unsafe_code)]`:
+
+```rust
+use std::{cell::RefCell, rc::Rc};
+use taozi::prelude::*;
+
+#[derive(Actor)]
+struct PinnedBook {
+    bids: Rc<RefCell<Vec<u64>>>, // `!Send`, zero locks, zero atomics on core
+}
+
+#[messages]
+impl PinnedBook {
+    pub fn add_bid(&mut self, price: u64) -> usize {
+        let mut bids = self.bids.borrow_mut();
+        bids.push(price);
+        bids.len()
+    }
+}
+
+// Configure 2 CPU-pinned shards alongside the default Shared pool
+let sys = ActorSystem::try_builder("exchange")?.pinned_shards(2).build();
+let book = sys.spawn_pinned(
+    ShardId(0),
+    || PinnedBook { bids: Rc::new(RefCell::new(Vec::new())) },
+    SpawnOptions::new().with_name("book_btc"),
+).await?;
+
+// Callable from ANY Tokio task or thread — identical API!
+let depth = book.call(AddBid { price: 65_000 }).await?;
+```
+
+See [`examples/pinned_non_send.rs`](examples/pinned_non_send.rs) and [`examples/dual_mode_orderbook.rs`](examples/dual_mode_orderbook.rs).
+
+### Distributed QUIC Clustering (`taozi-cluster`)
+
+Add `#[messages(remote, derive(Serialize, Deserialize))]` to expose an actor over **mTLS 1.3 QUIC** (`quinn` + `rustls`, zero TCP head-of-line blocking), and call it across nodes via `RemoteRef`:
+
+```rust
+// On node_a, call the actor hosted on node_b ("book_btc"):
+let remote_book = node_a.remote_ref::<PinnedBook>("node://node_b/book_btc")?;
+let depth = remote_book.call(AddBid { price: 68_500 }, Duration::from_secs(3)).await?;
+```
+
+See [`crates/taozi-cluster/examples/quic_cluster.rs`](crates/taozi-cluster/examples/quic_cluster.rs).
+
+### Native Erlang/OTP `gen_server` Interop (`taozi-erlang`)
+
+Mark an actor with `#[messages(erlang(export), ...)]` and export it via `ErlangBridge` — Erlang, Elixir, Gleam, or Pi Lang BEAM nodes can call your Rust (`Shared` or `Pinned !Send`) actor natively as a `gen_server`:
+
+```rust
+bridge.export_ref("book_btc", &book_ref, ExportOptions::default())?;
+```
+
+```erlang
+%% From any connected Erlang / Elixir BEAM node:
+pong = net_adm:ping('rust@127.0.0.1'),
+{ok, 1} = gen_server:call({book_btc, 'rust@127.0.0.1'}, {place_bid, 65000, 2}).
+```
+
+See [`crates/taozi-erlang/examples/gen_server_bridge.rs`](crates/taozi-erlang/examples/gen_server_bridge.rs).
+
+### Live Observability: Web Dashboard, Ratatui TUI & Root-Span Tracing (`taozi-observer`)
+
+Start the embedded Web Observer (or Ratatui terminal UI) directly against your `ActorSystem` to inspect live Tier A / Tier B core watermarks, supervision trees, deadlock wait-cycles, and `!Send` actor JSON state:
+
+```rust
+let web = WebObserverServer::start(
+    sys.clone(),
+    WebObserverConfig::new("127.0.0.1:8088".parse()?),
+).await?;
+println!("Observer dashboard: {}", web.url());
+```
+
+See [`crates/taozi-observer/examples/live_observer.rs`](crates/taozi-observer/examples/live_observer.rs).
+
+---
+
+## Key Features & Architecture Guarantees
+
+- **Zero-Alloc Core & Ergonomic Macros**: `#[messages]` supports closed monomorphic enums (0 vtable, 0 boxing) and open 24B-SBO `DynEnvelope` + single-atomic 6-bit `RawCallSlot` pool (`0.0000 alloc/op` steady-state local calls).
+- **Unified Dual-Mode Scheduler**: Seamlessly mix Tier A (`Shared` Tokio work-stealing) and Tier B (`Pinned` `!Send` `current_thread` Tokio + `LocalSet`) actors inside the same `ActorSystem` and supervision tree.
+- **Tri-Channel Isolation & Drop-Outside-Lock**: Physically isolated `sys_queue`, bounded business mailbox, and bypass reply channels — full business mailboxes never block `Stop`, `Down`, `Exit`, `Inspect`, or `Call` replies; user `Drop` never runs under any runtime lock.
+- **Orthogonal Error Model & Poisoned Isolation**: Business errors (`Result<Ok, Reject>`) never crash an actor; panics mark the instance `Poisoned`, skip `on_stop(&mut self)`, and hand recovery cleanly to the supervisor.
+- **Strict `unsafe` Boundary**: Root `taozi` enforces `unsafe_code = "deny"` — `unsafe` is confined strictly to two Miri (Stacked & Tree Borrows) + Loom exhaustively verified primitive modules (`envelope::sbo` and `call::slot`). Every other module, test, example, and sub-crate enforces `#![forbid(unsafe_code)]`.
 
 ---
 
