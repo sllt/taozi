@@ -130,7 +130,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build taozi-beam-interop harness
         run: cargo build -p taozi-erlang --bin taozi-beam-interop
-      - name: Run real OTP 27 BEAM container interop smoke test
+      - name: Run real OTP 27 BEAM container 7/7 interop suite
         run: |
           set -euo pipefail
           docker run -d --rm --name taozi-epmd --network host erlang:27-alpine epmd -d
@@ -144,13 +144,5 @@ jobs:
           done
           cat /tmp/harness.log
           grep -q '^READY ' /tmp/harness.log
-          docker run --rm --network host erlang:27-alpine erl -noshell -name beam@127.0.0.1 -setcookie taozi_otp_cookie -eval '
-            pong = net_adm:ping('\''rust@127.0.0.1'\''),
-            {ok, 1} = gen_server:call({book_btc, '\''rust@127.0.0.1'\''}, {place_bid, 65000, 2}, 5000),
-            {error, no_liquidity} = gen_server:call({book_btc, '\''rust@127.0.0.1'\''}, {place_bid, 65000, 0}, 5000),
-            1 = gen_server:call({book_btc, '\''rust@127.0.0.1'\''}, depth, 5000),
-            Big = binary:copy(<<42>>, 262144),
-            {ok, Big} = gen_server:call({shared_echo, '\''rust@127.0.0.1'\''}, {echo_bytes, Big}, 5000),
-            io:format("OTP_27_INTEROP_OK~n"),
-            init:stop(0).
-          '
+          docker run --rm --network host -v "$PWD/crates/taozi-erlang/tests:/work:ro" erlang:27-alpine \
+            escript /work/beam_otp27_interop.escript rust@127.0.0.1

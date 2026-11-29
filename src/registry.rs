@@ -389,10 +389,10 @@ impl PidRegistry {
     /// (used by read-side diagnostics without contending on writer mutexes).
     pub(crate) fn collect_live_processes(&self) -> Vec<Arc<dyn ErasedProcess>> {
         let mut out = Vec::with_capacity(self.len());
-        for shard in self.shards.iter() {
+        for shard in &*self.shards {
             let dir = shard.dir.load();
             for (_, page) in dir.iter() {
-                for slot in page.slots.iter() {
+                for slot in &*page.slots {
                     let guard = slot.load();
                     if let Some(entry) = guard.as_ref()
                         && entry.published.load(Ordering::Acquire)
@@ -408,10 +408,10 @@ impl PidRegistry {
     /// Snapshots all currently registered processes (used during system shutdown).
     pub(crate) fn snapshot_all(&self) -> Vec<Arc<dyn ErasedProcess>> {
         let mut out = Vec::with_capacity(self.len());
-        for shard in self.shards.iter() {
+        for shard in &*self.shards {
             let dir = shard.dir.load();
             for (_, page) in dir.iter() {
-                for slot in page.slots.iter() {
+                for slot in &*page.slots {
                     let guard = slot.load();
                     if let Some(entry) = guard.as_ref() {
                         out.push(Arc::clone(&entry.process));

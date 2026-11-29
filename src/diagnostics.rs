@@ -596,7 +596,7 @@ impl DiagnosticsState {
     /// (`blocked`/`B` pruning) with a hard `MAX_DFS_STEPS` budget.
     pub(crate) fn detect_deadlock_cycles(&self, registry: &PidRegistry) -> Vec<DeadlockCycle> {
         let mut edges: Vec<((u64, u64), Instant)> = Vec::new();
-        for shard in self.wait_shards.iter() {
+        for shard in &*self.wait_shards {
             let guard = shard
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);

@@ -537,7 +537,16 @@ async fn same_core_zero_atomic_fast_path_fifo_full_and_local_driver_waker() {
         .unwrap();
     assert_eq!(final_hops, 20_001);
 
-    let after = sys.pinned_shard_metrics(ShardId(0)).unwrap();
+    // The shard driver flushes its zero-atomic TLS enqueue counter to `PinnedShardMetrics`
+    // at the end of the turn batch; wait briefly for that final flush to become visible.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut after = sys.pinned_shard_metrics(ShardId(0)).unwrap();
+    while after.local_fast_enqueues - before.local_fast_enqueues < 20_001
+        && Instant::now() < deadline
+    {
+        tokio::time::sleep(Duration::from_millis(2)).await;
+        after = sys.pinned_shard_metrics(ShardId(0)).unwrap();
+    }
     let local_delta = after.local_fast_enqueues - before.local_fast_enqueues;
     let wake_delta = after.remote_wakeups - before.remote_wakeups;
     assert!(
