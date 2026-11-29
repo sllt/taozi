@@ -622,9 +622,8 @@ impl SystemInner {
                 } else if self.is_shutting_down() {
                     // Close TOCTOU window if `shutdown()` ran `snapshot_all()` before `publish(id)`.
                     process.request_stop(StopReason::Shutdown);
-                } else {
-                    process.schedule_if_pending();
                 }
+                process.finish_startup();
 
                 let fast =
                     FastTarget::Shared(Arc::downgrade(&process) as Weak<dyn ProcessEndpoint<A>>);

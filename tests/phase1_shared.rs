@@ -1143,3 +1143,72 @@ async fn multi_system_worker_shard_isolation_and_over_64_workers() {
     sys_c.shutdown(Duration::from_secs(2)).await.unwrap();
     sys_wide.shutdown(Duration::from_secs(2)).await.unwrap();
 }
+
+struct OnStartBurstActor {
+    hits: Arc<AtomicUsize>,
+    done: Arc<tokio::sync::Notify>,
+}
+
+#[derive(Debug)]
+struct BootHit;
+
+impl Actor for OnStartBurstActor {
+    type Envelope = DynEnvelope<Self>;
+    type Fault = Infallible;
+
+    fn on_start(&mut self, ctx: &mut ActorCtx<'_, Self>) -> Result<(), Self::Fault> {
+        let _ = ctx.self_pid().send(BootHit);
+        let _ = ctx.send_after(Duration::ZERO, BootHit);
+        // Deliberately yield to maximize race pressure between background timer/worker
+        // threads and `install_actor` + `finish_startup`.
+        std::thread::yield_now();
+        Ok(())
+    }
+}
+
+impl Message<BootHit> for OnStartBurstActor {
+    type Ok = ();
+    type Reject = Infallible;
+
+    fn handle(
+        &mut self,
+        _msg: BootHit,
+        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
+    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+        if self.hits.fetch_add(1, Ordering::AcqRel) + 1 >= 2 {
+            self.done.notify_waiters();
+        }
+        ReplyOutcome::ok(())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn on_start_self_send_and_zero_delay_timer_never_bricks_sched_state() {
+    let sys = ActorSystem::try_builder("on_start_race")
+        .unwrap()
+        .worker_count(4)
+        .build();
+
+    for _ in 0..32 {
+        let hits = Arc::new(AtomicUsize::new(0));
+        let done = Arc::new(tokio::sync::Notify::new());
+        let notified = done.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+
+        let _pid = sys
+            .spawn_actor(OnStartBurstActor {
+                hits: Arc::clone(&hits),
+                done: Arc::clone(&done),
+            })
+            .await
+            .unwrap();
+
+        tokio::time::timeout(Duration::from_secs(2), notified)
+            .await
+            .expect("both on_start self_send and zero-delay timer must run");
+        assert_eq!(hits.load(Ordering::Acquire), 2);
+    }
+
+    sys.shutdown(Duration::from_secs(2)).await.unwrap();
+}

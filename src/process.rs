@@ -378,7 +378,7 @@ impl<A: Actor + Send> SharedProcess<A> {
                 parent_link,
                 system,
                 mailbox: Mailbox::new(opts.mailbox_capacity),
-                sched: SchedState::new(),
+                sched: SchedState::new_running(),
                 alive: AtomicBool::new(true),
                 unresponsive: AtomicBool::new(false),
                 terminated_finalized: AtomicBool::new(false),
@@ -475,10 +475,17 @@ impl<A: Actor + Send> SharedProcess<A> {
         }
     }
 
-    /// Schedules this process if any work was queued (e.g. during `on_start` or `PreserveRef`).
-    pub(crate) fn schedule_if_pending(self: &Arc<Self>) {
-        if self.mailbox.has_pending_work() {
-            self.schedule_if_needed();
+    /// Releases the initial `RUNNING` scheduling state held during `on_start`
+    /// (after `install_actor` + registry publish) and schedules this process if
+    /// any work arrived during `on_start`, via `PreserveRef`, or concurrently.
+    pub(crate) fn finish_startup(self: &Arc<Self>) {
+        if matches!(
+            self.sched.finish_turn(self.mailbox.has_pending_work()),
+            TurnNext::Reschedule
+        ) && let Some(sys) = self.system.upgrade()
+        {
+            let task: Arc<dyn Schedulable> = Arc::clone(self) as Arc<dyn Schedulable>;
+            sys.executor.enqueue(task);
         }
     }
 

@@ -147,6 +147,17 @@ impl SchedState {
         }
     }
 
+    /// Creates a new scheduling state initialized to `RUNNING` (used while
+    /// `Actor::on_start` executes before `install_actor` completes, preventing
+    /// any concurrent self-send / zero-delay timer from scheduling `run_turn`
+    /// before the actor state is installed).
+    #[inline]
+    pub fn new_running() -> Self {
+        Self {
+            state: AtomicU8::new(RUNNING),
+        }
+    }
+
     /// Attempts to schedule the actor after enqueueing new work.
     ///
     /// Returns `true` if the caller won the `IDLE -> SCHEDULED` transition and
