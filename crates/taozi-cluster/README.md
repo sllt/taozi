@@ -1,6 +1,6 @@
 # `taozi-cluster`
 
-Pure-Rust distributed QUIC + mTLS 1.3 + `postcard` clustering layer for [`taozi`](../../README.md) (`#![forbid(unsafe_code)]`).
+Pure-Rust distributed QUIC + mTLS 1.3 + `postcard` clustering layer for [`taozi`](https://github.com/sllt/taozi) (`#![forbid(unsafe_code)]`).
 
 ## Highlights
 
@@ -19,4 +19,4 @@ cargo run -p taozi-cluster --features test-pki --example quic_cluster
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](https://github.com/sllt/taozi/blob/main/LICENSE)

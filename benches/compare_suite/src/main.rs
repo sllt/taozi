@@ -281,14 +281,13 @@ mod taozi_actors {
     pub struct ProxyAsk(pub u64);
 
     impl Message<ProxyAsk> for ForwardProxy {
-        type Ok = u64;
-        type Reject = Infallible;
+        type Reply = ReplyOutcome<u64>;
 
         fn handle(
             &mut self,
             msg: ProxyAsk,
-            ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-        ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+            ctx: &mut Context<'_, Self, Self::Reply>,
+        ) -> Self::Reply {
             match ctx.try_forward(&self.backend, AskAdd { v: msg.0 }) {
                 Ok(out) => out,
                 Err(_) => ReplyOutcome::ok(0),
@@ -357,15 +356,13 @@ mod taozi_actors {
     }
 
     impl Message<TimerTick> for IdleTimerActor {
-        type Ok = ();
-        type Reject = Infallible;
+        type Reply = ();
 
         fn handle(
             &mut self,
             _msg: TimerTick,
-            _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-        ) -> ReplyOutcome<Self::Ok, Self::Reject> {
-            ReplyOutcome::ok(())
+            _ctx: &mut Context<'_, Self, Self::Reply>,
+        ) -> Self::Reply {
         }
     }
 }

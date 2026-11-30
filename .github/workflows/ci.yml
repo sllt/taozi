@@ -128,15 +128,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Build taozi-beam-interop harness
-        run: cargo build -p taozi-erlang --bin taozi-beam-interop
+      - name: Build beam_interop_harness example
+        run: cargo build -p taozi-erlang --example beam_interop_harness
       - name: Run real OTP 27 BEAM container 7/7 interop suite
         run: |
           set -euo pipefail
           docker run -d --rm --name taozi-epmd --network host erlang:27-alpine epmd -d
           trap 'docker rm -f taozi-epmd >/dev/null 2>&1 || true; kill "${HARNESS_PID:-}" >/dev/null 2>&1 || true' EXIT
           sleep 1
-          ./target/debug/taozi-beam-interop rust@127.0.0.1 beam@127.0.0.1 taozi_otp_cookie 4369 > /tmp/harness.log 2>&1 &
+          ./target/debug/examples/beam_interop_harness rust@127.0.0.1 beam@127.0.0.1 taozi_otp_cookie 4369 > /tmp/harness.log 2>&1 &
           HARNESS_PID=$!
           for _ in $(seq 1 50); do
             if grep -q '^READY ' /tmp/harness.log; then break; fi

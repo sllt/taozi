@@ -1134,6 +1134,7 @@ mod tests {
                 msg: AsyncInline,
                 _ctx: &mut crate::traits::AsyncContext<Self, Self::Reply>,
             ) -> Self::Reply {
+                std::future::ready(()).await;
                 self.0 += msg.0;
                 self.0
             }
@@ -1154,6 +1155,7 @@ mod tests {
                 msg: AsyncHeap,
                 _ctx: &mut crate::traits::AsyncContext<Self, Self::Reply>,
             ) -> Self::Reply {
+                std::future::ready(()).await;
                 self.0 += msg.pad[0];
                 self.0
             }
@@ -1232,8 +1234,9 @@ mod tests {
                 msg: LocalSmall,
                 _ctx: &mut crate::traits::AsyncContext<Self, Self::Reply>,
             ) -> Self::Reply {
-                // Capture `!Send` `Rc` across async block!
+                // Capture `!Send` `Rc` across async `.await` point!
                 let log = Rc::clone(&self.log);
+                std::future::ready(()).await;
                 log.borrow_mut().push(format!("local_small:{}", msg.0));
                 log.borrow().len()
             }
@@ -1246,6 +1249,7 @@ mod tests {
                 _ctx: &mut crate::traits::AsyncContext<Self, Self::Reply>,
             ) -> Self::Reply {
                 let log = Rc::clone(&self.log);
+                std::future::ready(()).await;
                 assert!(msg.0 != "panic_local", "boom in local async");
                 log.borrow_mut().push(msg.0.clone());
                 log.borrow().len()

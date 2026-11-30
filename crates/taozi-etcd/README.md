@@ -1,6 +1,6 @@
 # `taozi-etcd`
 
-Optional strong-consistency, anti-split-brain `etcd` v3 `ClusterDirectory` for [`taozi-cluster`](../taozi-cluster/README.md) (`#![forbid(unsafe_code)]`).
+Optional strong-consistency, anti-split-brain `etcd` v3 `ClusterDirectory` for [`taozi-cluster`](https://github.com/sllt/taozi/tree/main/crates/taozi-cluster) (`#![forbid(unsafe_code)]`).
 
 ## Anti-Split-Brain Invariants
 
@@ -10,4 +10,4 @@ Optional strong-consistency, anti-split-brain `etcd` v3 `ClusterDirectory` for [
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](https://github.com/sllt/taozi/blob/main/LICENSE)

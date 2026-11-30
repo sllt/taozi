@@ -1,6 +1,6 @@
 # `taozi-observer`
 
-Optional observability suite for [`taozi`](../../README.md) (`#![forbid(unsafe_code)]`):
+Optional observability suite for [`taozi`](https://github.com/sllt/taozi) (`#![forbid(unsafe_code)]`):
 
 - **`TracingObserver`**: Flat **Root-Span (`parent: None`) + `follows_from` Link** integration guaranteeing `O(1)` span depth and zero memory growth across 1,000,000+ chained `send_after` timer self-loops.
 - **`WebObserverServer`**: Zero-external-web-framework embedded HTTP/1.1 + JSON + live HTML dashboard exposing Tier A (`Shared`) & Tier B (`Pinned`) core watermarks, supervision tree, live deadlock wait cycles, timing toggle, and cross-mode serial-boundary JSON actor inspection (with loopback DNS-rebinding & CSRF header guards).
@@ -18,4 +18,4 @@ cargo run -p taozi-observer --example live_observer
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](https://github.com/sllt/taozi/blob/main/LICENSE)

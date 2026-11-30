@@ -28,7 +28,3 @@ tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", 
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
-
-[[bin]]
-name = "taozi-beam-interop"
-path = "src/bin/beam_interop_harness.rs"

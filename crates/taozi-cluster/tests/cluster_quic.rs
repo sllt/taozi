@@ -21,9 +21,96 @@ use serde::{Deserialize, Serialize};
 use taozi::prelude::*;
 use taozi_cluster::{
     ClusterActor, ClusterCallError, ClusterConfig, ClusterNode, ClusterRawCallError, CodecRegistry,
-    ErasedWireHandler, InboundCallAdmit, StaticDirectory, TestClusterPki, WireReplyOutcome,
+    ErasedWireHandler, InboundCallAdmit, StaticDirectory, WireReplyOutcome,
 };
+#[cfg(feature = "test-pki")]
+use taozi_cluster::TestClusterPki;
 use tokio::sync::Notify;
+
+#[cfg(not(feature = "test-pki"))]
+struct TestClusterPki {
+    ca_cert: rcgen::Certificate,
+    ca_key: rcgen::KeyPair,
+}
+
+#[cfg(not(feature = "test-pki"))]
+impl TestClusterPki {
+    fn generate(ca_common_name: &str) -> Result<Self, taozi_cluster::ClusterError> {
+        let mut params = rcgen::CertificateParams::new(Vec::new())
+            .map_err(|e| taozi_cluster::ClusterError::Tls(format!("CA params error: {e}")))?;
+        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        params
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, ca_common_name);
+        params.key_usages = vec![
+            rcgen::KeyUsagePurpose::KeyCertSign,
+            rcgen::KeyUsagePurpose::CrlSign,
+            rcgen::KeyUsagePurpose::DigitalSignature,
+        ];
+        let ca_key = rcgen::KeyPair::generate()
+            .map_err(|e| taozi_cluster::ClusterError::Tls(format!("CA keygen error: {e}")))?;
+        let ca_cert = params
+            .self_signed(&ca_key)
+            .map_err(|e| taozi_cluster::ClusterError::Tls(format!("CA self-sign error: {e}")))?;
+        Ok(Self { ca_cert, ca_key })
+    }
+
+    fn ca_der(&self) -> Vec<u8> {
+        self.ca_cert.der().to_vec()
+    }
+
+    fn issue_node(
+        &self,
+        node_name: &str,
+    ) -> Result<taozi_cluster::ClusterTlsConfig, taozi_cluster::ClusterError> {
+        let mut sans = vec![
+            String::from(taozi_cluster::tls::DEFAULT_CLUSTER_SERVER_NAME),
+            String::from("localhost"),
+        ];
+        if node_name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.'))
+            && !node_name.is_empty()
+            && !node_name.starts_with('-')
+            && !node_name.ends_with('-')
+        {
+            sans.push(node_name.to_owned());
+        }
+        let mut params = rcgen::CertificateParams::new(sans)
+            .map_err(|e| taozi_cluster::ClusterError::Tls(format!("leaf params error: {e}")))?;
+        if let Ok(uri) = rcgen::Ia5String::try_from(format!(
+            "{}{node_name}",
+            taozi_cluster::tls::NODE_URI_SAN_PREFIX
+        )) {
+            params.subject_alt_names.push(rcgen::SanType::URI(uri));
+        }
+        params
+            .subject_alt_names
+            .push(rcgen::SanType::IpAddress(IpAddr::V4(Ipv4Addr::LOCALHOST)));
+        params
+            .subject_alt_names
+            .push(rcgen::SanType::IpAddress(IpAddr::V6(
+                std::net::Ipv6Addr::LOCALHOST,
+            )));
+        params
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, node_name);
+        params.extended_key_usages = vec![
+            rcgen::ExtendedKeyUsagePurpose::ServerAuth,
+            rcgen::ExtendedKeyUsagePurpose::ClientAuth,
+        ];
+        let leaf_key = rcgen::KeyPair::generate()
+            .map_err(|e| taozi_cluster::ClusterError::Tls(format!("leaf keygen error: {e}")))?;
+        let leaf_cert = params
+            .signed_by(&leaf_key, &self.ca_cert, &self.ca_key)
+            .map_err(|e| taozi_cluster::ClusterError::Tls(format!("leaf sign error: {e}")))?;
+        Ok(taozi_cluster::ClusterTlsConfig::new(
+            vec![self.ca_der()],
+            vec![leaf_cert.der().to_vec()],
+            leaf_key.serialize_der(),
+        ))
+    }
+}
 
 fn localhost_ephemeral() -> SocketAddr {
     SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0)

@@ -9,6 +9,7 @@ description = "Standalone pure-Rust Erlang/OTP Distribution v6, bounded ETF, and
 readme = "README.md"
 keywords = ["erlang", "otp", "beam", "etf", "distributed"]
 categories = ["asynchronous", "encoding", "network-programming"]
+exclude = ["fuzz"]
 
 [lints.rust]
 unsafe_code = "forbid"

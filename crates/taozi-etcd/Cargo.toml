@@ -29,5 +29,5 @@ thiserror = "2"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
 
 [dev-dependencies]
-taozi-cluster = { path = "../taozi-cluster", features = ["test-pki"] }
+taozi-cluster = { version = "0.1.0", path = "../taozi-cluster", features = ["test-pki"] }
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }

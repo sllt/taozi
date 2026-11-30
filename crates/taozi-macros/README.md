@@ -1,6 +1,6 @@
 # `taozi-macros`
 
-Procedural macros for the [`taozi`](../../README.md) dual-mode actor runtime (`#![forbid(unsafe_code)]`).
+Procedural macros for the [`taozi`](https://github.com/sllt/taozi) dual-mode actor runtime (`#![forbid(unsafe_code)]`).
 
 ## Provided Macros
 
@@ -11,4 +11,4 @@ Procedural macros for the [`taozi`](../../README.md) dual-mode actor runtime (`#
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](https://github.com/sllt/taozi/blob/main/LICENSE)

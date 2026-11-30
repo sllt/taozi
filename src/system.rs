@@ -748,7 +748,12 @@ impl ActorSystem {
     ///
     /// Returns [`SpawnError`] if shutting down, path invalid/duplicated, or
     /// `Actor::on_start` fails or panics.
-    #[allow(clippy::unused_async, clippy::needless_pass_by_value)]
+    #[allow(
+        unknown_lints,
+        clippy::unused_async,
+        clippy::unused_async_trait_impl,
+        clippy::needless_pass_by_value
+    )]
     pub async fn spawn<A, F>(
         &self,
         factory: F,
@@ -767,7 +772,7 @@ impl ActorSystem {
     /// # Errors
     ///
     /// Returns [`SpawnError`] if shutting down or `Actor::on_start` fails or panics.
-    #[allow(clippy::unused_async)]
+    #[allow(unknown_lints, clippy::unused_async, clippy::unused_async_trait_impl)]
     pub async fn spawn_actor<A>(&self, actor: A) -> Result<ActorPid<A>, SpawnError>
     where
         A: Actor + Send,
@@ -806,7 +811,7 @@ impl ActorSystem {
     ///
     /// Returns [`SpawnError`] if shutting down, `name` is invalid/duplicated, or
     /// `Actor::on_start` fails or panics.
-    #[allow(clippy::unused_async)]
+    #[allow(unknown_lints, clippy::unused_async, clippy::unused_async_trait_impl)]
     pub async fn spawn_named<A>(
         &self,
         name: impl Into<String>,

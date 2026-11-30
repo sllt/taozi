@@ -21,6 +21,18 @@ description = "Dual-mode (shared & thread-per-core) fault-tolerant actor runtime
 readme = "README.md"
 keywords = ["actor", "concurrency", "tokio", "otp", "erlang"]
 categories = ["asynchronous", "concurrency", "network-programming"]
+exclude = [
+    "AGENTS.md",
+    "DESIGN.md",
+    "TODO.md",
+    ".github",
+    ".local",
+    ".references",
+    "benches",
+]
+
+[package.metadata.docs.rs]
+all-features = true
 
 [lints.rust]
 # `deny` at `taozi` crate root allows `#[allow(unsafe_code)]` ONLY in the two

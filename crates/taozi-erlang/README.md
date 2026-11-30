@@ -1,6 +1,6 @@
 # `taozi-erlang`
 
-Zero-boilerplate bidirectional Erlang/OTP `gen_server` bridge between [`taozi`](../../README.md) dual-mode actors (Tier A `Shared` and Tier B `Pinned` `!Send`) and BEAM nodes (`#![forbid(unsafe_code)]`).
+Zero-boilerplate bidirectional Erlang/OTP `gen_server` bridge between [`taozi`](https://github.com/sllt/taozi) dual-mode actors (Tier A `Shared` and Tier B `Pinned` `!Send`) and BEAM nodes (`#![forbid(unsafe_code)]`).
 
 ## Highlights
 
@@ -17,4 +17,4 @@ cargo run -p taozi-erlang --example gen_server_bridge
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](https://github.com/sllt/taozi/blob/main/LICENSE)

@@ -11,4 +11,4 @@ Standalone, pure-Rust Erlang/OTP Distribution v6, bounded safe ETF, and `serde_e
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](https://github.com/sllt/taozi/blob/main/LICENSE)

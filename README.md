@@ -208,7 +208,7 @@ See [`crates/taozi-observer/examples/live_observer.rs`](crates/taozi-observer/ex
 | Crate | Description | `unsafe` Policy | Core Coupling |
 | :--- | :--- | :---: | :--- |
 | **`taozi`** | Dual-mode actor runtime (`Shared` + `Pinned`), 32B SBO, `RawCallSlot`, supervision, `Monitor`/`Link`, diagnostics & `Inspector` | `deny` (only `envelope::sbo` & `call::slot`) | Zero net / serde / Erlang / UI deps |
-| [`taozi-macros`](crates/taozi-macros/README.md) | `#[derive(Actor)]`, `#[derive(WireSchema)]`, `#[messages(closed, remote, erlang)]` | `forbid` | Proc-macro only |
+| [`taozi-macros`](crates/taozi-macros/README.md) | `#[derive(Actor)]`, `#[derive(Reply)]`, `#[derive(WireSchema)]`, `#[messages(closed, remote, erlang)]` | `forbid` | Proc-macro only |
 | [`taozi-cluster`](crates/taozi-cluster/README.md) | Pure-Rust `quinn` QUIC + `rustls` mTLS 1.3 + `postcard` distributed layer (3-class streams, watermarked cancel GC) | `forbid` | Optional |
 | [`taozi-etcd`](crates/taozi-etcd/README.md) | Optional anti-split-brain `etcd` v3 directory (Lease `/nodes/` + non-Lease monotonic-`Epoch` CAS `/routes/`) | `forbid` | Optional |
 | [`erlang-dist`](crates/erlang-dist/README.md) | Standalone pure-Rust Erlang/OTP Distribution v6, bounded ETF, `serde_etf`, EPMD v4, `inet_tls`, 2048-slot Atom Cache | `forbid` | **Zero `taozi` dep** |
