@@ -24,17 +24,11 @@ struct AuditListener {
 }
 
 impl Message<TopicEvent> for AuditListener {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ();
 
-    fn handle(
-        &mut self,
-        msg: TopicEvent,
-        _ctx: &mut Context<'_, Self, (), Infallible>,
-    ) -> ReplyOutcome<(), Infallible> {
+    fn handle(&mut self, msg: TopicEvent, _ctx: &mut Context<'_, Self>) {
         self.received.fetch_add(1, Ordering::AcqRel);
         println!("[{}] topic={} payload={}", self.label, msg.topic, msg.payload);
-        ReplyOutcome::Ready(Ok(()))
     }
 }
 

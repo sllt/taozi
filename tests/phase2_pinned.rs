@@ -63,20 +63,15 @@ struct PlaceBid(u64);
 struct ZeroBid;
 
 impl Message<PlaceBid> for OrderBook {
-    type Ok = usize;
-    type Reject = ZeroBid;
+    type Reply = Result<usize, ZeroBid>;
 
-    fn handle(
-        &mut self,
-        msg: PlaceBid,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, msg: PlaceBid, _ctx: &mut Context<'_, Self, Self::Reply>) -> Self::Reply {
         if msg.0 == 0 {
-            return ReplyOutcome::reject(ZeroBid);
+            return Err(ZeroBid);
         }
         let mut b = self.bids.borrow_mut();
         b.push(msg.0);
-        ReplyOutcome::ok(b.len())
+        Ok(b.len())
     }
 
     fn on_undelivered(state: Option<&mut Self>, msg: PlaceBid, _reason: &StopReason) {
@@ -89,17 +84,12 @@ impl Message<PlaceBid> for OrderBook {
 #[derive(Debug)]
 struct SumBids;
 impl Message<SumBids> for OrderBook {
-    type Ok = (usize, u64, ThreadId);
-    type Reject = Infallible;
+    type Reply = (usize, u64, ThreadId);
 
-    fn handle(
-        &mut self,
-        _msg: SumBids,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, _msg: SumBids, _ctx: &mut Context<'_, Self, Self::Reply>) -> Self::Reply {
         let b = self.bids.borrow();
         let sum: u64 = b.iter().copied().sum();
-        ReplyOutcome::ok((b.len(), sum, std::thread::current().id()))
+        (b.len(), sum, std::thread::current().id())
     }
 }
 
@@ -109,14 +99,9 @@ struct PipeAdd {
     done: oneshot::Sender<u64>,
 }
 impl Message<PipeAdd> for OrderBook {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ();
 
-    fn handle(
-        &mut self,
-        msg: PipeAdd,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, msg: PipeAdd, ctx: &mut Context<'_, Self>) {
         let val = msg.val;
         let done = msg.done;
         let _ = ctx.pipe(
@@ -130,7 +115,6 @@ impl Message<PipeAdd> for OrderBook {
                 let _ = done.send(total);
             },
         );
-        ReplyOutcome::ok(())
     }
 }
 
@@ -140,16 +124,10 @@ struct ScheduleBid {
     val: u64,
 }
 impl Message<ScheduleBid> for OrderBook {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ();
 
-    fn handle(
-        &mut self,
-        msg: ScheduleBid,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, msg: ScheduleBid, ctx: &mut Context<'_, Self>) {
         let _ = ctx.send_after(msg.delay, PlaceBid(msg.val));
-        ReplyOutcome::ok(())
     }
 }
 
@@ -313,14 +291,9 @@ struct Hop {
 }
 
 impl Message<Hop> for PongActor {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ();
 
-    fn handle(
-        &mut self,
-        msg: Hop,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, msg: Hop, ctx: &mut Context<'_, Self>) {
         *self.shared_rc.borrow_mut() += 1;
         if msg.remaining == 0 {
             if let Some(tx) = msg.done {
@@ -335,7 +308,6 @@ impl Message<Hop> for PongActor {
                 })
                 .unwrap();
         }
-        ReplyOutcome::ok(())
     }
 }
 
@@ -357,14 +329,9 @@ struct PingHop {
 }
 
 impl Message<PingHop> for PingActor {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ();
 
-    fn handle(
-        &mut self,
-        msg: PingHop,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, msg: PingHop, ctx: &mut Context<'_, Self>) {
         *self.shared_rc.borrow_mut() += 1;
         if msg.remaining == 0 {
             if let Some(tx) = msg.done {
@@ -379,7 +346,6 @@ impl Message<PingHop> for PingActor {
                 })
                 .unwrap();
         }
-        ReplyOutcome::ok(())
     }
 }
 
@@ -390,14 +356,9 @@ struct StartLocalPingPong {
 }
 
 impl Message<StartLocalPingPong> for PingActor {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ();
 
-    fn handle(
-        &mut self,
-        msg: StartLocalPingPong,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, msg: StartLocalPingPong, ctx: &mut Context<'_, Self>) {
         // Spawn child `!Send` PongActor inline on THIS core, directly sharing `Rc<RefCell<u64>>`!
         let rc_for_child = Rc::clone(&self.shared_rc);
         let pong = ctx
@@ -415,7 +376,6 @@ impl Message<StartLocalPingPong> for PingActor {
             done: Some(msg.done),
         })
         .unwrap();
-        ReplyOutcome::ok(())
     }
 }
 
@@ -424,14 +384,13 @@ struct FloodLocalChild {
     cap: usize,
 }
 impl Message<FloodLocalChild> for PingActor {
-    type Ok = (usize, u64);
-    type Reject = Infallible;
+    type Reply = (usize, u64);
 
     fn handle(
         &mut self,
         msg: FloodLocalChild,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+        ctx: &mut Context<'_, Self, Self::Reply>,
+    ) -> Self::Reply {
         let rc = Rc::clone(&self.shared_rc);
         let tiny = ctx
             .spawn_child_local(
@@ -457,7 +416,7 @@ impl Message<FloodLocalChild> for PingActor {
                 Err(other) => panic!("unexpected error: {other:?}"),
             }
         }
-        ReplyOutcome::ok((accepted, rejected_val))
+        (accepted, rejected_val)
     }
 }
 
@@ -465,17 +424,11 @@ impl Message<FloodLocalChild> for PingActor {
 #[derive(Debug)]
 struct BumpAndReply(oneshot::Sender<u64>);
 impl Message<BumpAndReply> for PongActor {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ();
 
-    fn handle(
-        &mut self,
-        msg: BumpAndReply,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, msg: BumpAndReply, _ctx: &mut Context<'_, Self>) {
         *self.shared_rc.borrow_mut() += 10;
         let _ = msg.0.send(*self.shared_rc.borrow());
-        ReplyOutcome::ok(())
     }
 }
 
@@ -484,22 +437,18 @@ struct WakeSiblingClean {
     delay: Duration,
 }
 impl LocalAsyncMessage<WakeSiblingClean> for PingActor {
-    type Ok = u64;
-    type Reject = Infallible;
+    type Reply = u64;
 
-    fn handle_local_async<'a>(
-        &'a mut self,
+    async fn handle_local_async(
+        &mut self,
         msg: WakeSiblingClean,
-        _ctx: &'a mut AsyncContext<Self, Self::Ok, Self::Reject>,
-    ) -> LocalAsyncHandlerFuture<'a, Self::Ok, Self::Reject> {
+        _ctx: &mut AsyncContext<Self, Self::Reply>,
+    ) -> Self::Reply {
         let child = self.child.clone().expect("child exists");
-        Box::pin(async move {
-            tokio::time::sleep(msg.delay).await;
-            let (tx, rx) = oneshot::channel();
-            child.send(BumpAndReply(tx)).unwrap();
-            let after = rx.await.expect("sibling woken via local_driver_waker");
-            ReplyOutcome::ok(after)
-        })
+        tokio::time::sleep(msg.delay).await;
+        let (tx, rx) = oneshot::channel();
+        child.send(BumpAndReply(tx)).unwrap();
+        rx.await.expect("sibling woken via local_driver_waker")
     }
 }
 
@@ -600,14 +549,9 @@ impl Actor for BurstCounter {
 #[derive(Debug)]
 struct Tick(usize);
 impl Message<Tick> for BurstCounter {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ();
 
-    fn handle(
-        &mut self,
-        msg: Tick,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, msg: Tick, _ctx: &mut Context<'_, Self>) {
         let mut c = self.count.borrow_mut();
         *c += msg.0;
         if *c == self.target
@@ -615,7 +559,6 @@ impl Message<Tick> for BurstCounter {
         {
             let _ = tx.send(*c);
         }
-        ReplyOutcome::ok(())
     }
 }
 
@@ -708,16 +651,15 @@ impl Actor for LocalAsyncActor {
 #[derive(Debug)]
 struct AppendSync(String);
 impl Message<AppendSync> for LocalAsyncActor {
-    type Ok = Vec<String>;
-    type Reject = Infallible;
+    type Reply = Vec<String>;
 
     fn handle(
         &mut self,
         msg: AppendSync,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+        _ctx: &mut Context<'_, Self, Self::Reply>,
+    ) -> Self::Reply {
         self.log.borrow_mut().push(msg.0);
-        ReplyOutcome::ok(self.log.borrow().clone())
+        self.log.borrow().clone()
     }
 
     fn on_undelivered(state: Option<&mut Self>, _msg: AppendSync, _reason: &StopReason) {
@@ -734,16 +676,9 @@ struct AppendWithTracker {
     none_counter: Arc<AtomicUsize>,
 }
 impl Message<AppendWithTracker> for LocalAsyncActor {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ();
 
-    fn handle(
-        &mut self,
-        _msg: AppendWithTracker,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
-        ReplyOutcome::ok(())
-    }
+    fn handle(&mut self, _msg: AppendWithTracker, _ctx: &mut Context<'_, Self>) {}
 
     fn on_undelivered(state: Option<&mut Self>, msg: AppendWithTracker, _reason: &StopReason) {
         if state.is_none() {
@@ -761,30 +696,27 @@ struct SlowLocalAsync {
 }
 
 impl LocalAsyncMessage<SlowLocalAsync> for LocalAsyncActor {
-    type Ok = Result<Vec<String>, &'static str>;
-    type Reject = Infallible;
+    type Reply = Val<Result<Vec<String>, &'static str>>;
 
-    fn handle_local_async<'a>(
-        &'a mut self,
+    async fn handle_local_async(
+        &mut self,
         msg: SlowLocalAsync,
-        _ctx: &'a mut AsyncContext<Self, Self::Ok, Self::Reject>,
-    ) -> LocalAsyncHandlerFuture<'a, Self::Ok, Self::Reject> {
+        _ctx: &mut AsyncContext<Self, Self::Reply>,
+    ) -> Self::Reply {
         // Hold `!Send` `Rc<RefCell<...>>` directly across `.await` points!
         let log = Rc::clone(&self.log);
-        Box::pin(async move {
-            log.borrow_mut().push(format!("begin:{}", msg.tag));
-            if let Some(self_pid) = msg.self_call_target {
-                let err = self_pid.call(AppendSync("nope".into())).await;
-                if matches!(err, Err(CallError::SelfCall)) {
-                    return ReplyOutcome::ok(Err("self_call_detected"));
-                }
-                return ReplyOutcome::ok(Err("unexpected_self_call_result"));
+        log.borrow_mut().push(format!("begin:{}", msg.tag));
+        if let Some(self_pid) = msg.self_call_target {
+            let err = self_pid.call(AppendSync("nope".into())).await;
+            if matches!(err, Err(CallError::SelfCall)) {
+                return Val(Err("self_call_detected"));
             }
-            tokio::time::sleep(msg.delay).await;
-            assert!(!msg.panic_after, "boom inside handle_local_async");
-            log.borrow_mut().push(format!("end:{}", msg.tag));
-            ReplyOutcome::ok(Ok(log.borrow().clone()))
-        })
+            return Val(Err("unexpected_self_call_result"));
+        }
+        tokio::time::sleep(msg.delay).await;
+        assert!(!msg.panic_after, "boom inside handle_local_async");
+        log.borrow_mut().push(format!("end:{}", msg.tag));
+        Val(Ok(log.borrow().clone()))
     }
 }
 
@@ -959,30 +891,24 @@ impl Actor for PinnedWorker {
 #[derive(Debug)]
 struct RecordEvent(&'static str);
 impl Message<RecordEvent> for PinnedWorker {
-    type Ok = Vec<&'static str>;
-    type Reject = Infallible;
+    type Reply = Vec<&'static str>;
 
     fn handle(
         &mut self,
         msg: RecordEvent,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+        _ctx: &mut Context<'_, Self, Self::Reply>,
+    ) -> Self::Reply {
         self.events.borrow_mut().push(msg.0);
-        ReplyOutcome::ok(self.events.borrow().clone())
+        self.events.borrow().clone()
     }
 }
 
 #[derive(Debug)]
 struct AskSharedViaRequest(oneshot::Sender<u64>);
 impl Message<AskSharedViaRequest> for PinnedWorker {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ();
 
-    fn handle(
-        &mut self,
-        msg: AskSharedViaRequest,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, msg: AskSharedViaRequest, ctx: &mut Context<'_, Self>) {
         let peer = self.shared_peer.clone().unwrap();
         let done = msg.0;
         ctx.request(&peer, DoubleVal(21), Some(Duration::from_secs(2)), move |w, res, _ctx| {
@@ -990,7 +916,6 @@ impl Message<AskSharedViaRequest> for PinnedWorker {
             let _ = done.send(res.unwrap());
         })
         .unwrap();
-        ReplyOutcome::ok(())
     }
 }
 
@@ -1006,29 +931,27 @@ impl Actor for SharedCoordinator {
 #[derive(Debug)]
 struct DoubleVal(u64);
 impl Message<DoubleVal> for SharedCoordinator {
-    type Ok = u64;
-    type Reject = Infallible;
+    type Reply = u64;
 
     fn handle(
         &mut self,
         msg: DoubleVal,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
-        ReplyOutcome::ok(msg.0 * 2)
+        _ctx: &mut Context<'_, Self, Self::Reply>,
+    ) -> Self::Reply {
+        msg.0 * 2
     }
 }
 
 #[derive(Debug)]
 struct SpawnPinnedChildAndSend;
 impl Message<SpawnPinnedChildAndSend> for SharedCoordinator {
-    type Ok = ActorPid<PinnedWorker>;
-    type Reject = Infallible;
+    type Reply = ActorPid<PinnedWorker>;
 
     fn handle(
         &mut self,
         _msg: SpawnPinnedChildAndSend,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+        ctx: &mut Context<'_, Self, Self::Reply>,
+    ) -> Self::Reply {
         // Calling `spawn_child_local` from Tier A MUST fail with `NotPinnedThread`!
         let local_err = ctx.spawn_child_local(
             || PinnedWorker {
@@ -1055,21 +978,20 @@ impl Message<SpawnPinnedChildAndSend> for SharedCoordinator {
         // Immediately send an external message right after non-blocking spawn!
         child.send(RecordEvent("external_prebuffered")).unwrap();
         self.pinned_child = Some(child.clone());
-        ReplyOutcome::ok(child)
+        child
     }
 }
 
 #[derive(Debug)]
 struct ForwardToPinned(&'static str);
 impl Message<ForwardToPinned> for SharedCoordinator {
-    type Ok = Vec<&'static str>;
-    type Reject = Infallible;
+    type Reply = ReplyOutcome<Vec<&'static str>>;
 
     fn handle(
         &mut self,
         msg: ForwardToPinned,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+        ctx: &mut Context<'_, Self, Self::Reply>,
+    ) -> Self::Reply {
         let child = self.pinned_child.clone().unwrap();
         ctx.try_forward(&child, RecordEvent(msg.0)).unwrap()
     }
@@ -1207,16 +1129,11 @@ impl Drop for HungPinnedActor {
 #[derive(Debug)]
 struct HangForever(oneshot::Sender<()>);
 impl LocalAsyncMessage<HangForever> for HungPinnedActor {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ();
 
-    fn handle_local_async<'a>(
-        &'a mut self,
-        msg: HangForever,
-        _ctx: &'a mut AsyncContext<Self, Self::Ok, Self::Reject>,
-    ) -> LocalAsyncHandlerFuture<'a, Self::Ok, Self::Reject> {
+    async fn handle_local_async(&mut self, msg: HangForever, _ctx: &mut AsyncContext<Self>) {
         let _ = msg.0.send(());
-        Box::pin(std::future::pending())
+        std::future::pending::<()>().await;
     }
 }
 
@@ -1237,18 +1154,12 @@ struct UndelMsg {
 }
 
 impl Message<UndelMsg> for UndeliveredPoisonActor {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ();
 
-    fn handle(
-        &mut self,
-        msg: UndelMsg,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, msg: UndelMsg, ctx: &mut Context<'_, Self>) {
         if msg.stop_immediately {
             ctx.stop();
         }
-        ReplyOutcome::ok(())
     }
 
     fn on_undelivered(state: Option<&mut Self>, msg: UndelMsg, _reason: &StopReason) {

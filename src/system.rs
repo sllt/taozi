@@ -48,8 +48,9 @@ use crate::supervision::{
 };
 use crate::timer::ShardedTimers;
 use crate::traits::{
-    Actor, ActorCtxState, Down, Factory, MonitorRef, PackAsyncEnvelope, PackEnvelope,
-    PackLocalAsyncEnvelope, Signal,
+    Actor, ActorCtxState, AsyncReplyOk, AsyncReplyReject, Down, Factory, LocalAsyncReplyOk,
+    LocalAsyncReplyReject, MonitorRef, PackAsyncEnvelope, PackEnvelope, PackLocalAsyncEnvelope,
+    ReplyOk, ReplyReject, Signal,
 };
 
 /// Default bounded business mailbox capacity per actor.
@@ -747,11 +748,7 @@ impl ActorSystem {
     ///
     /// Returns [`SpawnError`] if shutting down, path invalid/duplicated, or
     /// `Actor::on_start` fails or panics.
-    #[allow(
-        clippy::unused_async,
-        clippy::unused_async_trait_impl,
-        clippy::needless_pass_by_value
-    )]
+    #[allow(clippy::unused_async, clippy::needless_pass_by_value)]
     pub async fn spawn<A, F>(
         &self,
         factory: F,
@@ -770,7 +767,7 @@ impl ActorSystem {
     /// # Errors
     ///
     /// Returns [`SpawnError`] if shutting down or `Actor::on_start` fails or panics.
-    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)]
+    #[allow(clippy::unused_async)]
     pub async fn spawn_actor<A>(&self, actor: A) -> Result<ActorPid<A>, SpawnError>
     where
         A: Actor + Send,
@@ -809,7 +806,7 @@ impl ActorSystem {
     ///
     /// Returns [`SpawnError`] if shutting down, `name` is invalid/duplicated, or
     /// `Actor::on_start` fails or panics.
-    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)]
+    #[allow(clippy::unused_async)]
     pub async fn spawn_named<A>(
         &self,
         name: impl Into<String>,
@@ -1055,12 +1052,15 @@ impl ActorSystem {
     where
         A: PackEnvelope<M>,
         M: Send + 'static,
-        F: FnOnce(CallCompletion<A::Ok, A::Reject>) + Send + 'static,
+        F: FnOnce(CallCompletion<ReplyOk<A, M>, ReplyReject<A, M>>) + Send + 'static,
     {
         if self.inner.is_shutting_down() {
             return Err(SendError::SystemShutdown(msg));
         }
-        let (call_fut, raw_reply) = self.inner.call_pool.alloc::<A::Ok, A::Reject>();
+        let (call_fut, raw_reply) = self
+            .inner
+            .call_pool
+            .alloc::<ReplyOk<A, M>, ReplyReject<A, M>>();
         let sender = crate::scheduler::current_actor_id_and_shard();
         if let Err((err, returned_reply)) =
             target.try_send_with_reply(msg, Some(raw_reply), sender)
@@ -1088,12 +1088,15 @@ impl ActorSystem {
     where
         A: PackEnvelope<M>,
         M: Send + 'static,
-        F: FnOnce(CallCompletion<A::Ok, A::Reject>) + Send + 'static,
+        F: FnOnce(CallCompletion<ReplyOk<A, M>, ReplyReject<A, M>>) + Send + 'static,
     {
         if self.inner.is_shutting_down() {
             return Err(SendError::SystemShutdown(msg));
         }
-        let (call_fut, raw_reply) = self.inner.call_pool.alloc::<A::Ok, A::Reject>();
+        let (call_fut, raw_reply) = self
+            .inner
+            .call_pool
+            .alloc::<ReplyOk<A, M>, ReplyReject<A, M>>();
         if let Err((err, returned_reply)) =
             target.try_send_with_addr(msg, Some(raw_reply), sender)
         {
@@ -1121,12 +1124,15 @@ impl ActorSystem {
     where
         A: PackAsyncEnvelope<M>,
         M: Send + 'static,
-        F: FnOnce(CallCompletion<A::Ok, A::Reject>) + Send + 'static,
+        F: FnOnce(CallCompletion<AsyncReplyOk<A, M>, AsyncReplyReject<A, M>>) + Send + 'static,
     {
         if self.inner.is_shutting_down() {
             return Err(SendError::SystemShutdown(msg));
         }
-        let (call_fut, raw_reply) = self.inner.call_pool.alloc::<A::Ok, A::Reject>();
+        let (call_fut, raw_reply) = self
+            .inner
+            .call_pool
+            .alloc::<AsyncReplyOk<A, M>, AsyncReplyReject<A, M>>();
         if let Err((err, returned_reply)) =
             target.try_send_async_with_addr(msg, Some(raw_reply), sender)
         {
@@ -1154,12 +1160,17 @@ impl ActorSystem {
     where
         A: PackLocalAsyncEnvelope<M>,
         M: Send + 'static,
-        F: FnOnce(CallCompletion<A::Ok, A::Reject>) + Send + 'static,
+        F: FnOnce(CallCompletion<LocalAsyncReplyOk<A, M>, LocalAsyncReplyReject<A, M>>)
+            + Send
+            + 'static,
     {
         if self.inner.is_shutting_down() {
             return Err(SendError::SystemShutdown(msg));
         }
-        let (call_fut, raw_reply) = self.inner.call_pool.alloc::<A::Ok, A::Reject>();
+        let (call_fut, raw_reply) = self
+            .inner
+            .call_pool
+            .alloc::<LocalAsyncReplyOk<A, M>, LocalAsyncReplyReject<A, M>>();
         if let Err((err, returned_reply)) =
             target.try_send_local_async_with_addr(msg, Some(raw_reply), sender)
         {

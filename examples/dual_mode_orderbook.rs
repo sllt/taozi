@@ -48,10 +48,7 @@ impl OrderBook {
         (self.symbol.clone(), self.incarnation, best, bids.len())
     }
 
-    pub fn simulate_fault(
-        &mut self,
-        ctx: &mut Context<'_, Self, (), Infallible>,
-    ) -> ReplyOutcome<(), Infallible> {
+    pub fn simulate_fault(&mut self, ctx: &mut Context<'_, Self>) -> ReplyOutcome {
         ctx.fail("simulated_matching_engine_fault")
     }
 }

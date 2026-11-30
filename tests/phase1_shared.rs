@@ -56,19 +56,14 @@ impl Actor for Counter {
 #[derive(Debug, PartialEq, Eq)]
 struct Inc(i64);
 impl Message<Inc> for Counter {
-    type Ok = i64;
-    type Reject = &'static str;
+    type Reply = Result<i64, &'static str>;
 
-    fn handle(
-        &mut self,
-        msg: Inc,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, msg: Inc, _ctx: &mut Context<'_, Self, Self::Reply>) -> Self::Reply {
         if msg.0 < 0 {
-            return ReplyOutcome::reject("negative_delta");
+            return Err("negative_delta");
         }
         self.val += msg.0;
-        ReplyOutcome::ok(self.val)
+        Ok(self.val)
     }
 
     fn on_undelivered(state: Option<&mut Self>, _msg: Inc, _reason: &StopReason) {
@@ -81,16 +76,9 @@ impl Message<Inc> for Counter {
 #[derive(Debug)]
 struct UndeliveredProbe(Arc<AtomicUsize>, Arc<AtomicUsize>);
 impl Message<UndeliveredProbe> for Counter {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ();
 
-    fn handle(
-        &mut self,
-        _msg: UndeliveredProbe,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
-        ReplyOutcome::ok(())
-    }
+    fn handle(&mut self, _msg: UndeliveredProbe, _ctx: &mut Context<'_, Self>) {}
 
     fn on_undelivered(state: Option<&mut Self>, msg: UndeliveredProbe, _reason: &StopReason) {
         if state.is_some() {
@@ -104,14 +92,9 @@ impl Message<UndeliveredProbe> for Counter {
 #[derive(Debug, PartialEq, Eq)]
 struct PanicNow;
 impl Message<PanicNow> for Counter {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ();
 
-    fn handle(
-        &mut self,
-        _msg: PanicNow,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, _msg: PanicNow, _ctx: &mut Context<'_, Self>) {
         panic!("intentional actor panic");
     }
 }
@@ -119,14 +102,9 @@ impl Message<PanicNow> for Counter {
 #[derive(Debug, PartialEq, Eq)]
 struct FaultNow;
 impl Message<FaultNow> for Counter {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ReplyOutcome;
 
-    fn handle(
-        &mut self,
-        _msg: FaultNow,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, _msg: FaultNow, ctx: &mut Context<'_, Self, Self::Reply>) -> Self::Reply {
         ctx.fail("disk_corrupted")
     }
 }
@@ -134,14 +112,13 @@ impl Message<FaultNow> for Counter {
 #[derive(Debug, PartialEq, Eq)]
 struct DeferReply;
 impl Message<DeferReply> for Counter {
-    type Ok = i64;
-    type Reject = &'static str;
+    type Reply = ReplyOutcome<i64, &'static str>;
 
     fn handle(
         &mut self,
         _msg: DeferReply,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+        ctx: &mut Context<'_, Self, Self::Reply>,
+    ) -> Self::Reply {
         let (out, ticket) = ctx.defer();
         self.deferred = ticket;
         out
@@ -151,18 +128,12 @@ impl Message<DeferReply> for Counter {
 #[derive(Debug, PartialEq, Eq)]
 struct FlushDeferred(i64);
 impl Message<FlushDeferred> for Counter {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ();
 
-    fn handle(
-        &mut self,
-        msg: FlushDeferred,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, msg: FlushDeferred, _ctx: &mut Context<'_, Self>) {
         if let Some(t) = self.deferred.take() {
             t.reply(self.val + msg.0);
         }
-        ReplyOutcome::ok(())
     }
 }
 
@@ -174,25 +145,20 @@ struct SlowAsyncAdd {
 }
 
 impl AsyncMessage<SlowAsyncAdd> for Counter {
-    type Ok = i64;
-    type Reject = &'static str;
+    type Reply = Result<i64, &'static str>;
 
-    fn handle_async<'a>(
-        &'a mut self,
+    async fn handle_async(
+        &mut self,
         msg: SlowAsyncAdd,
-        _ctx: &'a mut AsyncContext<Self, Self::Ok, Self::Reject>,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = ReplyOutcome<Self::Ok, Self::Reject>> + Send + 'a>,
-    > {
-        Box::pin(async move {
-            tokio::time::sleep(msg.delay).await;
-            assert!(!msg.should_panic, "intentional async handler panic");
-            if msg.delta < 0 {
-                return ReplyOutcome::reject("async_negative");
-            }
-            self.val += msg.delta;
-            ReplyOutcome::ok(self.val)
-        })
+        _ctx: &mut AsyncContext<Self, Self::Reply>,
+    ) -> Self::Reply {
+        tokio::time::sleep(msg.delay).await;
+        assert!(!msg.should_panic, "intentional async handler panic");
+        if msg.delta < 0 {
+            return Err("async_negative");
+        }
+        self.val += msg.delta;
+        Ok(self.val)
     }
 }
 
@@ -413,19 +379,14 @@ impl Actor for EchoActor {
 #[derive(Debug, PartialEq, Eq)]
 struct Echo(String);
 impl Message<Echo> for EchoActor {
-    type Ok = String;
-    type Reject = Infallible;
+    type Reply = String;
 
-    fn handle(
-        &mut self,
-        msg: Echo,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, msg: Echo, ctx: &mut Context<'_, Self, Self::Reply>) -> Self::Reply {
         if let Some(sender) = ctx.sender().cloned() {
             *self.last_sender.lock().unwrap() = Some(sender);
         }
         self.seen.lock().unwrap().push(msg.0.clone());
-        ReplyOutcome::ok(msg.0)
+        msg.0
     }
 }
 
@@ -466,28 +427,20 @@ impl Actor for ParentActor {
 #[derive(Debug, PartialEq, Eq)]
 struct Noop;
 impl Message<Noop> for ParentActor {
-    type Ok = ();
-    type Reject = Infallible;
-    fn handle(
-        &mut self,
-        _msg: Noop,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
-        ReplyOutcome::ok(())
-    }
+    type Reply = ();
+    fn handle(&mut self, _msg: Noop, _ctx: &mut Context<'_, Self>) {}
 }
 
 #[derive(Debug, PartialEq, Eq)]
 struct TestSelfCall;
 impl Message<TestSelfCall> for ParentActor {
-    type Ok = bool;
-    type Reject = Infallible;
+    type Reply = bool;
 
     fn handle(
         &mut self,
         _msg: TestSelfCall,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+        ctx: &mut Context<'_, Self, Self::Reply>,
+    ) -> Self::Reply {
         // Polling `self_pid.call(...)` inside our own turn must immediately return `SelfCall`!
         let me = ctx.self_pid();
         let fut = me.call(Noop);
@@ -499,21 +452,20 @@ impl Message<TestSelfCall> for ParentActor {
             std::task::Poll::Ready(Err(CallError::SelfCall))
         );
         self.self_call_detected.store(detected, Ordering::Release);
-        ReplyOutcome::ok(detected)
+        detected
     }
 }
 
 #[derive(Debug, PartialEq, Eq)]
 struct ForwardToChild(String);
 impl Message<ForwardToChild> for ParentActor {
-    type Ok = String;
-    type Reject = Infallible;
+    type Reply = ReplyOutcome<String>;
 
     fn handle(
         &mut self,
         msg: ForwardToChild,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+        ctx: &mut Context<'_, Self, Self::Reply>,
+    ) -> Self::Reply {
         let child = self.child.as_ref().unwrap().clone();
         match ctx.try_forward(&child, Echo(msg.0)) {
             Ok(out) => out,
@@ -528,14 +480,9 @@ impl Message<ForwardToChild> for ParentActor {
 #[derive(Debug, PartialEq, Eq)]
 struct TriggerRequestPipeAndTimer;
 impl Message<TriggerRequestPipeAndTimer> for ParentActor {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ();
 
-    fn handle(
-        &mut self,
-        _msg: TriggerRequestPipeAndTimer,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, _msg: TriggerRequestPipeAndTimer, ctx: &mut Context<'_, Self>) {
         let child = self.child.as_ref().unwrap().clone();
         ctx.request(&child, Echo(String::from("via-request")), None, |actor, res, _| {
             *actor.req_val.lock().unwrap() = Some(res.unwrap());
@@ -558,24 +505,16 @@ impl Message<TriggerRequestPipeAndTimer> for ParentActor {
         let _detached = ctx.send_after(Duration::from_millis(15), TimerTick).unwrap();
         let canceled = ctx.send_after(Duration::from_millis(20), TimerTick).unwrap();
         assert!(canceled.cancel());
-
-        ReplyOutcome::ok(())
     }
 }
 
 #[derive(Debug, PartialEq, Eq)]
 struct TimerTick;
 impl Message<TimerTick> for ParentActor {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ();
 
-    fn handle(
-        &mut self,
-        _msg: TimerTick,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, _msg: TimerTick, _ctx: &mut Context<'_, Self>) {
         self.timer_hits.fetch_add(1, Ordering::AcqRel);
-        ReplyOutcome::ok(())
     }
 }
 
@@ -699,13 +638,8 @@ impl Actor for GateActor {
 #[derive(Debug, PartialEq, Eq)]
 struct BlockOnce;
 impl Message<BlockOnce> for GateActor {
-    type Ok = ();
-    type Reject = Infallible;
-    fn handle(
-        &mut self,
-        _msg: BlockOnce,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    type Reply = ();
+    fn handle(&mut self, _msg: BlockOnce, _ctx: &mut Context<'_, Self>) {
         self.0.entered.store(true, Ordering::Release);
         let mut released = self.0.release.lock().unwrap();
         while !*released {
@@ -719,21 +653,15 @@ impl Message<BlockOnce> for GateActor {
                 break;
             }
         }
-        ReplyOutcome::ok(())
     }
 }
 
 #[derive(Debug, PartialEq, Eq)]
 struct Probe(String);
 impl Message<Probe> for GateActor {
-    type Ok = String;
-    type Reject = Infallible;
-    fn handle(
-        &mut self,
-        msg: Probe,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
-        ReplyOutcome::ok(msg.0)
+    type Reply = String;
+    fn handle(&mut self, msg: Probe, _ctx: &mut Context<'_, Self, Self::Reply>) -> Self::Reply {
+        msg.0
     }
 }
 
@@ -743,13 +671,8 @@ impl Actor for Forwarder {
     type Fault = Infallible;
 }
 impl Message<Probe> for Forwarder {
-    type Ok = String;
-    type Reject = Infallible;
-    fn handle(
-        &mut self,
-        msg: Probe,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    type Reply = ReplyOutcome<String>;
+    fn handle(&mut self, msg: Probe, ctx: &mut Context<'_, Self, Self::Reply>) -> Self::Reply {
         match ctx.try_forward(&self.0, msg) {
             Ok(out) => out,
             Err(SendError::MailboxFull(m)) => ReplyOutcome::ok(format!("restored:{}", m.0)),
@@ -915,13 +838,12 @@ impl Actor for CancelAndQuotaActor {
 #[derive(Debug, PartialEq, Eq)]
 struct ImmediateCancelPipe;
 impl Message<ImmediateCancelPipe> for CancelAndQuotaActor {
-    type Ok = bool;
-    type Reject = Infallible;
+    type Reply = bool;
     fn handle(
         &mut self,
         _msg: ImmediateCancelPipe,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+        ctx: &mut Context<'_, Self, Self::Reply>,
+    ) -> Self::Reply {
         let id = ctx
             .pipe(
                 async {
@@ -934,19 +856,18 @@ impl Message<ImmediateCancelPipe> for CancelAndQuotaActor {
             )
             .unwrap();
         // Cancel immediately before the spawned task even polls!
-        ReplyOutcome::ok(ctx.cancel_request(id))
+        ctx.cancel_request(id)
     }
 }
 #[derive(Debug, PartialEq, Eq)]
 struct PanicPipe;
 impl Message<PanicPipe> for CancelAndQuotaActor {
-    type Ok = Result<(), CapacityError>;
-    type Reject = Infallible;
+    type Reply = Val<Result<(), CapacityError>>;
     fn handle(
         &mut self,
         _msg: PanicPipe,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+        ctx: &mut Context<'_, Self, Self::Reply>,
+    ) -> Self::Reply {
         let res = ctx
             .pipe(
                 async {
@@ -955,7 +876,7 @@ impl Message<PanicPipe> for CancelAndQuotaActor {
                 |_, (): (), _| {},
             )
             .map(|_| ());
-        ReplyOutcome::ok(res)
+        Val(res)
     }
 }
 
@@ -1043,21 +964,15 @@ impl Actor for CrossSysSender {
 struct FireCrossSys;
 
 impl Message<FireCrossSys> for CrossSysSender {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ();
 
-    fn handle(
-        &mut self,
-        _msg: FireCrossSys,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, _msg: FireCrossSys, ctx: &mut Context<'_, Self>) {
         let done = self.done.take();
         let _ = ctx.request(&self.target, Inc(42), Some(Duration::from_secs(2)), move |_, res, _| {
             if let Some(tx) = done {
                 let _ = tx.send(res.unwrap());
             }
         });
-        ReplyOutcome::ok(())
     }
 }
 
@@ -1167,18 +1082,12 @@ impl Actor for OnStartBurstActor {
 }
 
 impl Message<BootHit> for OnStartBurstActor {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ();
 
-    fn handle(
-        &mut self,
-        _msg: BootHit,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, _msg: BootHit, _ctx: &mut Context<'_, Self>) {
         if self.hits.fetch_add(1, Ordering::AcqRel) + 1 >= 2 {
             self.done.notify_waiters();
         }
-        ReplyOutcome::ok(())
     }
 }
 

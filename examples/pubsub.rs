@@ -27,17 +27,11 @@ struct MetricsSubscriber {
 }
 
 impl Message<TradeEvent> for MetricsSubscriber {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ();
 
-    fn handle(
-        &mut self,
-        msg: TradeEvent,
-        _ctx: &mut Context<'_, Self, (), Infallible>,
-    ) -> ReplyOutcome<(), Infallible> {
+    fn handle(&mut self, msg: TradeEvent, _ctx: &mut Context<'_, Self>) {
         let n = self.seen.fetch_add(1, Ordering::AcqRel) + 1;
         println!("[Shared Metrics] saw {msg:?} (total={n})");
-        ReplyOutcome::Ready(Ok(()))
     }
 }
 
@@ -49,18 +43,12 @@ struct PinnedStrategySubscriber {
 }
 
 impl Message<TradeEvent> for PinnedStrategySubscriber {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ();
 
-    fn handle(
-        &mut self,
-        msg: TradeEvent,
-        _ctx: &mut Context<'_, Self, (), Infallible>,
-    ) -> ReplyOutcome<(), Infallible> {
+    fn handle(&mut self, msg: TradeEvent, _ctx: &mut Context<'_, Self>) {
         self.prices.borrow_mut().push(msg.price);
         let n = self.seen.fetch_add(1, Ordering::AcqRel) + 1;
         println!("[Pinned !Send Strategy] recorded {} @ {} (total={n})", msg.symbol, msg.price);
-        ReplyOutcome::Ready(Ok(()))
     }
 }
 
@@ -76,28 +64,26 @@ struct Subscribe<E: Send + 'static>(Recipient<E>);
 struct Publish<E: Send + 'static>(E);
 
 impl<E: Clone + Send + 'static> Message<Subscribe<E>> for PubSub<E> {
-    type Ok = usize;
-    type Reject = Infallible;
+    type Reply = usize;
 
     fn handle(
         &mut self,
         Subscribe(recipient): Subscribe<E>,
-        _ctx: &mut Context<'_, Self, usize, Infallible>,
-    ) -> ReplyOutcome<usize, Infallible> {
+        _ctx: &mut Context<'_, Self, Self::Reply>,
+    ) -> Self::Reply {
         self.subscribers.push(recipient);
-        ReplyOutcome::Ready(Ok(self.subscribers.len()))
+        self.subscribers.len()
     }
 }
 
 impl<E: Clone + Send + 'static> Message<Publish<E>> for PubSub<E> {
-    type Ok = usize;
-    type Reject = Infallible;
+    type Reply = usize;
 
     fn handle(
         &mut self,
         Publish(event): Publish<E>,
-        _ctx: &mut Context<'_, Self, usize, Infallible>,
-    ) -> ReplyOutcome<usize, Infallible> {
+        _ctx: &mut Context<'_, Self, Self::Reply>,
+    ) -> Self::Reply {
         let mut delivered = 0;
         self.subscribers.retain(|sub| {
             let ok = sub.send(event.clone()).is_ok();
@@ -106,7 +92,7 @@ impl<E: Clone + Send + 'static> Message<Publish<E>> for PubSub<E> {
             }
             ok
         });
-        ReplyOutcome::Ready(Ok(delivered))
+        delivered
     }
 }
 

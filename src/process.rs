@@ -41,7 +41,7 @@ use crate::system::{SpawnOptions, SystemInner, WeakSystemInner};
 use crate::timer::TimerRef;
 use crate::traits::{
     Actor, ActorCtx, ActorCtxState, Down, Envelope, Exit, Factory, MonitorRef, PackEnvelope,
-    PanicSafeActorDrop, RequestId, Signal,
+    PanicSafeActorDrop, ReplyOk, ReplyReject, RequestId, Signal,
 };
 
 /// Maximum system commands drained per turn before proceeding to business messages.
@@ -1756,10 +1756,7 @@ pub(crate) fn panic_payload_to_string(payload: &(dyn Any + Send)) -> String {
     }
 }
 
-type RequestOutcome<B, M2> = Result<
-    <B as crate::traits::Message<M2>>::Ok,
-    CallError<M2, <B as crate::traits::Message<M2>>::Reject>,
->;
+type RequestOutcome<B, M2> = Result<ReplyOk<B, M2>, CallError<M2, ReplyReject<B, M2>>>;
 
 struct InflightCleanupGuard<A: Actor> {
     rt: Weak<dyn ProcessRuntime<A>>,
@@ -1790,7 +1787,7 @@ where
     A: Actor,
     B: PackEnvelope<M2>,
     M2: Send + 'static,
-    F: FnOnce(&mut A, Result<B::Ok, CallError<M2, B::Reject>>, &mut ActorCtx<'_, A>)
+    F: FnOnce(&mut A, Result<ReplyOk<B, M2>, CallError<M2, ReplyReject<B, M2>>>, &mut ActorCtx<'_, A>)
         + Send
         + 'static,
 {
@@ -1802,7 +1799,7 @@ where
         return Err(SendError::MailboxFull(msg));
     };
 
-    let (call_fut, raw_reply) = sys.call_pool.alloc::<B::Ok, B::Reject>();
+    let (call_fut, raw_reply) = sys.call_pool.alloc::<ReplyOk<B, M2>, ReplyReject<B, M2>>();
     let sender = Some((caller_pid.id, caller_pid.shard));
 
     if let Err((send_err, returned_reply)) =

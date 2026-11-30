@@ -16,8 +16,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use taozi::wire::{FixedWidthWire, WireMessage};
 use taozi::{
-    Actor, ActorSystem, Addr, CallCompletion, CallHandle, Infallible, PackAsyncEnvelope,
-    PackEnvelope, PackLocalAsyncEnvelope, SendError,
+    Actor, ActorSystem, Addr, AsyncReplyOk, AsyncReplyReject, CallCompletion, CallHandle,
+    Infallible, LocalAsyncReplyOk, LocalAsyncReplyReject, PackAsyncEnvelope, PackEnvelope,
+    PackLocalAsyncEnvelope, Reply, ReplyOk, ReplyReject, SendError,
 };
 
 use crate::protocol::{WireCallFailure, WireReplyOutcome, decode_postcard_exact};
@@ -111,12 +112,13 @@ impl CodecRegistry {
     }
 
     /// Registers an infallible synchronous [`Message`](taozi::Message) handler
-    /// (`A::Reject = taozi::Infallible`) using `postcard` v1 + [`FixedWidthWire`].
+    /// (`ReplyReject<A, M> = taozi::Infallible`) using `postcard` v1 + [`FixedWidthWire`].
     pub fn register_message<A, M>(&mut self) -> &mut Self
     where
-        A: PackEnvelope<M, Reject = Infallible>,
+        A: PackEnvelope<M>,
+        A::Reply: Reply<Reject = Infallible>,
         M: WireMessage + FixedWidthWire + DeserializeOwned,
-        A::Ok: FixedWidthWire + Serialize,
+        ReplyOk<A, M>: FixedWidthWire + Serialize,
     {
         self.register_raw(
             M::WIRE_NAME,
@@ -126,13 +128,13 @@ impl CodecRegistry {
     }
 
     /// Registers a fallible synchronous [`Message`](taozi::Message) handler
-    /// (`Result<A::Ok, A::Reject>`) using `postcard` v1 + [`FixedWidthWire`].
+    /// (`Result<ReplyOk<A, M>, ReplyReject<A, M>>`) using `postcard` v1 + [`FixedWidthWire`].
     pub fn register_fallible_message<A, M>(&mut self) -> &mut Self
     where
         A: PackEnvelope<M>,
         M: WireMessage + FixedWidthWire + DeserializeOwned,
-        A::Ok: FixedWidthWire + Serialize,
-        A::Reject: FixedWidthWire + Serialize,
+        ReplyOk<A, M>: FixedWidthWire + Serialize,
+        ReplyReject<A, M>: FixedWidthWire + Serialize,
     {
         self.register_raw(
             M::WIRE_NAME,
@@ -144,9 +146,10 @@ impl CodecRegistry {
     /// Registers an infallible Tier A [`AsyncMessage`](taozi::AsyncMessage) handler.
     pub fn register_async_message<A, M>(&mut self) -> &mut Self
     where
-        A: PackAsyncEnvelope<M, Reject = Infallible>,
+        A: PackAsyncEnvelope<M>,
+        A::Reply: Reply<Reject = Infallible>,
         M: WireMessage + FixedWidthWire + DeserializeOwned,
-        A::Ok: FixedWidthWire + Serialize,
+        AsyncReplyOk<A, M>: FixedWidthWire + Serialize,
     {
         self.register_raw(
             M::WIRE_NAME,
@@ -160,8 +163,8 @@ impl CodecRegistry {
     where
         A: PackAsyncEnvelope<M>,
         M: WireMessage + FixedWidthWire + DeserializeOwned,
-        A::Ok: FixedWidthWire + Serialize,
-        A::Reject: FixedWidthWire + Serialize,
+        AsyncReplyOk<A, M>: FixedWidthWire + Serialize,
+        AsyncReplyReject<A, M>: FixedWidthWire + Serialize,
     {
         self.register_raw(
             M::WIRE_NAME,
@@ -174,9 +177,10 @@ impl CodecRegistry {
     /// [`LocalAsyncMessage`](taozi::LocalAsyncMessage) handler.
     pub fn register_local_async_message<A, M>(&mut self) -> &mut Self
     where
-        A: PackLocalAsyncEnvelope<M, Reject = Infallible>,
+        A: PackLocalAsyncEnvelope<M>,
+        A::Reply: Reply<Reject = Infallible>,
         M: WireMessage + FixedWidthWire + DeserializeOwned,
-        A::Ok: FixedWidthWire + Serialize,
+        LocalAsyncReplyOk<A, M>: FixedWidthWire + Serialize,
     {
         self.register_raw(
             M::WIRE_NAME,
@@ -191,8 +195,8 @@ impl CodecRegistry {
     where
         A: PackLocalAsyncEnvelope<M>,
         M: WireMessage + FixedWidthWire + DeserializeOwned,
-        A::Ok: FixedWidthWire + Serialize,
-        A::Reject: FixedWidthWire + Serialize,
+        LocalAsyncReplyOk<A, M>: FixedWidthWire + Serialize,
+        LocalAsyncReplyReject<A, M>: FixedWidthWire + Serialize,
     {
         self.register_raw(
             M::WIRE_NAME,
@@ -285,9 +289,10 @@ struct SyncInfallibleHandler<A, M>(PhantomData<fn() -> (A, M)>);
 
 impl<A, M> ErasedWireHandler for SyncInfallibleHandler<A, M>
 where
-    A: PackEnvelope<M, Reject = Infallible>,
+    A: PackEnvelope<M>,
+    A::Reply: Reply<Reject = Infallible>,
     M: WireMessage + FixedWidthWire + DeserializeOwned,
-    A::Ok: FixedWidthWire + Serialize,
+    ReplyOk<A, M>: FixedWidthWire + Serialize,
 {
     fn dispatch_send(
         &self,
@@ -329,7 +334,7 @@ where
             Ok(m) => m,
             Err(e) => return InboundCallAdmit::Immediate(WireReplyOutcome::DecodeError(e.to_string())),
         };
-        let cb = move |comp: CallCompletion<A::Ok, Infallible>| {
+        let cb = move |comp: CallCompletion<ReplyOk<A, M>, Infallible>| {
             on_complete(map_infallible_completion(comp));
         };
         let res = match target {
@@ -357,8 +362,8 @@ impl<A, M> ErasedWireHandler for SyncFallibleHandler<A, M>
 where
     A: PackEnvelope<M>,
     M: WireMessage + FixedWidthWire + DeserializeOwned,
-    A::Ok: FixedWidthWire + Serialize,
-    A::Reject: FixedWidthWire + Serialize,
+    ReplyOk<A, M>: FixedWidthWire + Serialize,
+    ReplyReject<A, M>: FixedWidthWire + Serialize,
 {
     fn dispatch_send(
         &self,
@@ -400,7 +405,7 @@ where
             Ok(m) => m,
             Err(e) => return InboundCallAdmit::Immediate(WireReplyOutcome::DecodeError(e.to_string())),
         };
-        let cb = move |comp: CallCompletion<A::Ok, A::Reject>| {
+        let cb = move |comp: CallCompletion<ReplyOk<A, M>, ReplyReject<A, M>>| {
             on_complete(map_fallible_completion(comp));
         };
         let res = match target {
@@ -426,9 +431,10 @@ struct AsyncInfallibleHandler<A, M>(PhantomData<fn() -> (A, M)>);
 
 impl<A, M> ErasedWireHandler for AsyncInfallibleHandler<A, M>
 where
-    A: PackAsyncEnvelope<M, Reject = Infallible>,
+    A: PackAsyncEnvelope<M>,
+    A::Reply: Reply<Reject = Infallible>,
     M: WireMessage + FixedWidthWire + DeserializeOwned,
-    A::Ok: FixedWidthWire + Serialize,
+    AsyncReplyOk<A, M>: FixedWidthWire + Serialize,
 {
     fn dispatch_send(
         &self,
@@ -470,7 +476,7 @@ where
             Ok(m) => m,
             Err(e) => return InboundCallAdmit::Immediate(WireReplyOutcome::DecodeError(e.to_string())),
         };
-        let cb = move |comp: CallCompletion<A::Ok, Infallible>| {
+        let cb = move |comp: CallCompletion<AsyncReplyOk<A, M>, Infallible>| {
             on_complete(map_infallible_completion(comp));
         };
         let res = match target {
@@ -500,8 +506,8 @@ impl<A, M> ErasedWireHandler for AsyncFallibleHandler<A, M>
 where
     A: PackAsyncEnvelope<M>,
     M: WireMessage + FixedWidthWire + DeserializeOwned,
-    A::Ok: FixedWidthWire + Serialize,
-    A::Reject: FixedWidthWire + Serialize,
+    AsyncReplyOk<A, M>: FixedWidthWire + Serialize,
+    AsyncReplyReject<A, M>: FixedWidthWire + Serialize,
 {
     fn dispatch_send(
         &self,
@@ -543,7 +549,7 @@ where
             Ok(m) => m,
             Err(e) => return InboundCallAdmit::Immediate(WireReplyOutcome::DecodeError(e.to_string())),
         };
-        let cb = move |comp: CallCompletion<A::Ok, A::Reject>| {
+        let cb = move |comp: CallCompletion<AsyncReplyOk<A, M>, AsyncReplyReject<A, M>>| {
             on_complete(map_fallible_completion(comp));
         };
         let res = match target {
@@ -571,9 +577,10 @@ struct LocalAsyncInfallibleHandler<A, M>(PhantomData<fn() -> (A, M)>);
 
 impl<A, M> ErasedWireHandler for LocalAsyncInfallibleHandler<A, M>
 where
-    A: PackLocalAsyncEnvelope<M, Reject = Infallible>,
+    A: PackLocalAsyncEnvelope<M>,
+    A::Reply: Reply<Reject = Infallible>,
     M: WireMessage + FixedWidthWire + DeserializeOwned,
-    A::Ok: FixedWidthWire + Serialize,
+    LocalAsyncReplyOk<A, M>: FixedWidthWire + Serialize,
 {
     fn dispatch_send(
         &self,
@@ -615,7 +622,7 @@ where
             Ok(m) => m,
             Err(e) => return InboundCallAdmit::Immediate(WireReplyOutcome::DecodeError(e.to_string())),
         };
-        let cb = move |comp: CallCompletion<A::Ok, Infallible>| {
+        let cb = move |comp: CallCompletion<LocalAsyncReplyOk<A, M>, Infallible>| {
             on_complete(map_infallible_completion(comp));
         };
         let res = match target {
@@ -645,8 +652,8 @@ impl<A, M> ErasedWireHandler for LocalAsyncFallibleHandler<A, M>
 where
     A: PackLocalAsyncEnvelope<M>,
     M: WireMessage + FixedWidthWire + DeserializeOwned,
-    A::Ok: FixedWidthWire + Serialize,
-    A::Reject: FixedWidthWire + Serialize,
+    LocalAsyncReplyOk<A, M>: FixedWidthWire + Serialize,
+    LocalAsyncReplyReject<A, M>: FixedWidthWire + Serialize,
 {
     fn dispatch_send(
         &self,
@@ -688,9 +695,10 @@ where
             Ok(m) => m,
             Err(e) => return InboundCallAdmit::Immediate(WireReplyOutcome::DecodeError(e.to_string())),
         };
-        let cb = move |comp: CallCompletion<A::Ok, A::Reject>| {
-            on_complete(map_fallible_completion(comp));
-        };
+        let cb =
+            move |comp: CallCompletion<LocalAsyncReplyOk<A, M>, LocalAsyncReplyReject<A, M>>| {
+                on_complete(map_fallible_completion(comp));
+            };
         let res = match target {
             Addr::Pid(pid) => {
                 let Some(actor_pid) = system.resolve_pid::<A>(pid) else {

@@ -881,7 +881,7 @@ mod tests {
     use super::*;
     use crate::envelope::DynEnvelope;
     use crate::error::Infallible;
-    use crate::traits::{Context, Envelope, Message, PackEnvelope, ReplyOutcome};
+    use crate::traits::{Context, Envelope, Message, PackEnvelope};
 
     struct SeqActor(Vec<u64>);
 
@@ -891,16 +891,10 @@ mod tests {
     }
 
     impl Message<u64> for SeqActor {
-        type Ok = ();
-        type Reject = Infallible;
+        type Reply = ();
 
-        fn handle(
-            &mut self,
-            msg: u64,
-            _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-        ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+        fn handle(&mut self, msg: u64, _ctx: &mut Context<'_, Self>) {
             self.0.push(msg);
-            ReplyOutcome::ok(())
         }
     }
 

@@ -655,16 +655,11 @@ mod tests {
     // ZST message (inline)
     struct Ping;
     impl Message<Ping> for TestActor {
-        type Ok = &'static str;
-        type Reject = Infallible;
+        type Reply = &'static str;
 
-        fn handle(
-            &mut self,
-            _msg: Ping,
-            _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-        ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+        fn handle(&mut self, _msg: Ping, _ctx: &mut Context<'_, Self, Self::Reply>) -> Self::Reply {
             self.log.borrow_mut().push("ping".into());
-            ReplyOutcome::ok("pong")
+            "pong"
         }
     }
 
@@ -672,15 +667,14 @@ mod tests {
     #[repr(align(16))]
     struct OverAlignedZst;
     impl Message<OverAlignedZst> for TestActor {
-        type Ok = u32;
-        type Reject = Infallible;
+        type Reply = u32;
 
         fn handle(
             &mut self,
             _msg: OverAlignedZst,
-            _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-        ) -> ReplyOutcome<Self::Ok, Self::Reject> {
-            ReplyOutcome::ok(16)
+            _ctx: &mut Context<'_, Self, Self::Reply>,
+        ) -> Self::Reply {
+            16
         }
     }
 
@@ -689,14 +683,13 @@ mod tests {
         store_ticket: bool,
     }
     impl Message<DeferCmd> for TestActor {
-        type Ok = u64;
-        type Reject = Infallible;
+        type Reply = ReplyOutcome<u64>;
 
         fn handle(
             &mut self,
             msg: DeferCmd,
-            ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-        ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+            ctx: &mut Context<'_, Self, Self::Reply>,
+        ) -> Self::Reply {
             let (outcome, ticket) = ctx.defer();
             if msg.store_ticket {
                 self.deferred = ticket;
@@ -708,14 +701,13 @@ mod tests {
 
     // 24-byte inline message (`String` on 64-bit)
     impl Message<String> for TestActor {
-        type Ok = usize;
-        type Reject = &'static str;
+        type Reply = ReplyOutcome<usize, &'static str>;
 
         fn handle(
             &mut self,
             msg: String,
-            ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-        ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+            ctx: &mut Context<'_, Self, Self::Reply>,
+        ) -> Self::Reply {
             if msg == "fault" {
                 return ctx.fail("fatal_fault");
             }
@@ -742,15 +734,10 @@ mod tests {
 
     // Align > 8 message (`u128`, heap fallback)
     impl Message<u128> for TestActor {
-        type Ok = u128;
-        type Reject = Infallible;
+        type Reply = u128;
 
-        fn handle(
-            &mut self,
-            msg: u128,
-            _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-        ) -> ReplyOutcome<Self::Ok, Self::Reject> {
-            ReplyOutcome::ok(msg.wrapping_add(1))
+        fn handle(&mut self, msg: u128, _ctx: &mut Context<'_, Self, Self::Reply>) -> Self::Reply {
+            msg.wrapping_add(1)
         }
     }
 
@@ -768,15 +755,14 @@ mod tests {
     }
 
     impl Message<OverAligned> for TestActor {
-        type Ok = u64;
-        type Reject = Infallible;
+        type Reply = u64;
 
         fn handle(
             &mut self,
             msg: OverAligned,
-            _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-        ) -> ReplyOutcome<Self::Ok, Self::Reject> {
-            ReplyOutcome::ok(msg.val)
+            _ctx: &mut Context<'_, Self, Self::Reply>,
+        ) -> Self::Reply {
+            msg.val
         }
     }
 
@@ -794,16 +780,15 @@ mod tests {
     }
 
     impl Message<Exact25Bytes> for TestActor {
-        type Ok = u8;
-        type Reject = Infallible;
+        type Reply = u8;
 
         fn handle(
             &mut self,
             msg: Exact25Bytes,
-            _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-        ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+            _ctx: &mut Context<'_, Self, Self::Reply>,
+        ) -> Self::Reply {
             assert!(msg.pad[0] != 0xff, "boom in heap handler");
-            ReplyOutcome::ok(msg.pad[0])
+            msg.pad[0]
         }
 
         fn on_undelivered(state: Option<&mut Self>, msg: Exact25Bytes, _reason: &StopReason) {
@@ -827,15 +812,14 @@ mod tests {
     }
 
     impl Message<InlineTracked> for TestActor {
-        type Ok = u64;
-        type Reject = Infallible;
+        type Reply = u64;
 
         fn handle(
             &mut self,
             msg: InlineTracked,
-            _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-        ) -> ReplyOutcome<Self::Ok, Self::Reject> {
-            ReplyOutcome::ok(msg.id)
+            _ctx: &mut Context<'_, Self, Self::Reply>,
+        ) -> Self::Reply {
+            msg.id
         }
     }
 
@@ -848,15 +832,8 @@ mod tests {
         }
     }
     impl Message<PanicDropInline> for TestActor {
-        type Ok = ();
-        type Reject = Infallible;
-        fn handle(
-            &mut self,
-            _msg: PanicDropInline,
-            _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-        ) -> ReplyOutcome<Self::Ok, Self::Reject> {
-            ReplyOutcome::ok(())
-        }
+        type Reply = ();
+        fn handle(&mut self, _msg: PanicDropInline, _ctx: &mut Context<'_, Self>) {}
     }
 
     struct PanicDropHeap {
@@ -870,15 +847,8 @@ mod tests {
         }
     }
     impl Message<PanicDropHeap> for TestActor {
-        type Ok = ();
-        type Reject = Infallible;
-        fn handle(
-            &mut self,
-            _msg: PanicDropHeap,
-            _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-        ) -> ReplyOutcome<Self::Ok, Self::Reject> {
-            ReplyOutcome::ok(())
-        }
+        type Reply = ();
+        fn handle(&mut self, _msg: PanicDropHeap, _ctx: &mut Context<'_, Self>) {}
     }
 
     fn test_pid() -> Pid {
@@ -1158,23 +1128,14 @@ mod tests {
             }
         }
         impl AsyncMessage<AsyncInline> for SendActor {
-            type Ok = u64;
-            type Reject = Infallible;
-            fn handle_async<'a>(
-                &'a mut self,
+            type Reply = u64;
+            async fn handle_async(
+                &mut self,
                 msg: AsyncInline,
-                _ctx: &'a mut crate::traits::AsyncContext<Self, Self::Ok, Self::Reject>,
-            ) -> std::pin::Pin<
-                Box<
-                    dyn std::future::Future<Output = ReplyOutcome<Self::Ok, Self::Reject>>
-                        + Send
-                        + 'a,
-                >,
-            > {
-                Box::pin(async move {
-                    self.0 += msg.0;
-                    ReplyOutcome::ok(self.0)
-                })
+                _ctx: &mut crate::traits::AsyncContext<Self, Self::Reply>,
+            ) -> Self::Reply {
+                self.0 += msg.0;
+                self.0
             }
         }
         struct AsyncHeap {
@@ -1187,23 +1148,14 @@ mod tests {
             }
         }
         impl AsyncMessage<AsyncHeap> for SendActor {
-            type Ok = u64;
-            type Reject = Infallible;
-            fn handle_async<'a>(
-                &'a mut self,
+            type Reply = u64;
+            async fn handle_async(
+                &mut self,
                 msg: AsyncHeap,
-                _ctx: &'a mut crate::traits::AsyncContext<Self, Self::Ok, Self::Reject>,
-            ) -> std::pin::Pin<
-                Box<
-                    dyn std::future::Future<Output = ReplyOutcome<Self::Ok, Self::Reject>>
-                        + Send
-                        + 'a,
-                >,
-            > {
-                Box::pin(async move {
-                    self.0 += msg.pad[0];
-                    ReplyOutcome::ok(self.0)
-                })
+                _ctx: &mut crate::traits::AsyncContext<Self, Self::Reply>,
+            ) -> Self::Reply {
+                self.0 += msg.pad[0];
+                self.0
             }
         }
 
@@ -1274,35 +1226,29 @@ mod tests {
             }
         }
         impl LocalAsyncMessage<LocalSmall> for TestActor {
-            type Ok = usize;
-            type Reject = Infallible;
-            fn handle_local_async<'a>(
-                &'a mut self,
+            type Reply = usize;
+            async fn handle_local_async(
+                &mut self,
                 msg: LocalSmall,
-                _ctx: &'a mut crate::traits::AsyncContext<Self, Self::Ok, Self::Reject>,
-            ) -> crate::traits::LocalAsyncHandlerFuture<'a, Self::Ok, Self::Reject> {
+                _ctx: &mut crate::traits::AsyncContext<Self, Self::Reply>,
+            ) -> Self::Reply {
                 // Capture `!Send` `Rc` across async block!
                 let log = Rc::clone(&self.log);
-                Box::pin(async move {
-                    log.borrow_mut().push(format!("local_small:{}", msg.0));
-                    ReplyOutcome::ok(log.borrow().len())
-                })
+                log.borrow_mut().push(format!("local_small:{}", msg.0));
+                log.borrow().len()
             }
         }
         impl LocalAsyncMessage<LocalInline> for TestActor {
-            type Ok = usize;
-            type Reject = Infallible;
-            fn handle_local_async<'a>(
-                &'a mut self,
+            type Reply = usize;
+            async fn handle_local_async(
+                &mut self,
                 msg: LocalInline,
-                _ctx: &'a mut crate::traits::AsyncContext<Self, Self::Ok, Self::Reject>,
-            ) -> crate::traits::LocalAsyncHandlerFuture<'a, Self::Ok, Self::Reject> {
+                _ctx: &mut crate::traits::AsyncContext<Self, Self::Reply>,
+            ) -> Self::Reply {
                 let log = Rc::clone(&self.log);
-                Box::pin(async move {
-                    assert!(msg.0 != "panic_local", "boom in local async");
-                    log.borrow_mut().push(msg.0.clone());
-                    ReplyOutcome::ok(log.borrow().len())
-                })
+                assert!(msg.0 != "panic_local", "boom in local async");
+                log.borrow_mut().push(msg.0.clone());
+                log.borrow().len()
             }
         }
 

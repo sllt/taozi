@@ -78,6 +78,7 @@ pub mod pinned;
 pub mod process;
 pub mod registry;
 pub mod remote;
+pub mod reply;
 pub mod scheduler;
 pub mod supervision;
 pub mod system;
@@ -101,15 +102,16 @@ pub use handle::{
 };
 pub use pinned::PinnedShardMetrics;
 pub use remote::{RemoteLinkError, RemoteLinkHandle, RemoteMonitorHandle, RemoteObserver};
+pub use reply::{Reply, Val};
 pub use supervision::{MailboxRestartPolicy, RestartPolicy, Strategy};
 pub use system::{ActorSystem, SpawnOptions, SystemBuilder};
-pub use taozi_macros::{Actor, WireSchema, messages};
+pub use taozi_macros::{Actor, Reply, WireSchema, messages};
 pub use timer::TimerRef;
 pub use traits::{
-    Actor, ActorCtx, AsyncContext, AsyncHandlerFuture, AsyncMessage, AsyncStepFuture, Context,
-    Down, Envelope, Exit, Factory, LocalAsyncHandlerFuture, LocalAsyncMessage,
-    LocalAsyncStepFuture, Message, MonitorRef, PackAsyncEnvelope, PackEnvelope,
-    PackLocalAsyncEnvelope, ReplyOutcome, RequestId, Signal,
+    Actor, ActorCtx, AsyncContext, AsyncMessage, AsyncReplyOk, AsyncReplyReject, AsyncStepFuture,
+    Context, DeferredReply, Down, Envelope, Exit, Factory, LocalAsyncMessage, LocalAsyncReplyOk,
+    LocalAsyncReplyReject, LocalAsyncStepFuture, Message, MonitorRef, PackAsyncEnvelope,
+    PackEnvelope, PackLocalAsyncEnvelope, ReplyOk, ReplyOutcome, ReplyReject, RequestId, Signal,
 };
 pub use wire::{FixedWidthWire, WireMessage, WireSchema};
 
@@ -126,14 +128,16 @@ pub mod prelude {
         ActorPid, ActorRef, CallCompletion, CallHandle, IntoTarget, Recipient, ReplyRecipient,
     };
     pub use crate::pinned::PinnedShardMetrics;
+    pub use crate::reply::{Reply, Val};
     pub use crate::supervision::{MailboxRestartPolicy, RestartPolicy, Strategy};
     pub use crate::system::{ActorSystem, SpawnOptions, SystemBuilder};
     pub use crate::timer::TimerRef;
     pub use crate::traits::{
-        Actor, ActorCtx, AsyncContext, AsyncHandlerFuture, AsyncMessage, Context, Down, Envelope,
-        Exit, Factory, LocalAsyncHandlerFuture, LocalAsyncMessage, Message, MonitorRef,
-        PackAsyncEnvelope, PackEnvelope, PackLocalAsyncEnvelope, ReplyOutcome, RequestId, Signal,
+        Actor, ActorCtx, AsyncContext, AsyncMessage, AsyncReplyOk, AsyncReplyReject, Context,
+        DeferredReply, Down, Envelope, Exit, Factory, LocalAsyncMessage, LocalAsyncReplyOk,
+        LocalAsyncReplyReject, Message, MonitorRef, PackAsyncEnvelope, PackEnvelope,
+        PackLocalAsyncEnvelope, ReplyOk, ReplyOutcome, ReplyReject, RequestId, Signal,
     };
     pub use crate::wire::{FixedWidthWire, WireMessage, WireSchema};
-    pub use taozi_macros::{Actor, WireSchema, messages};
+    pub use taozi_macros::{Actor, Reply, WireSchema, messages};
 }

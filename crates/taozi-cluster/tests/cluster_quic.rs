@@ -171,7 +171,7 @@ impl ObserveActor {
         ctx.set_trap_exit(enabled);
     }
 
-    pub fn crash(&mut self, ctx: &mut Context<'_, Self, (), Infallible>) -> ReplyOutcome<(), Infallible> {
+    pub fn crash(&mut self, ctx: &mut Context<'_, Self>) -> ReplyOutcome {
         ctx.fail("intentional_remote_crash")
     }
 

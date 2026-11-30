@@ -98,10 +98,7 @@ impl OrderBook {
 
     /// Explicit `ReplyOutcome` + `Context` access for `ctx.fail(...)`!
     #[message(local_only)]
-    pub fn crash_with_fault(
-        &mut self,
-        ctx: &mut Context<'_, Self, (), Infallible>,
-    ) -> ReplyOutcome<(), Infallible> {
+    pub fn crash_with_fault(&mut self, ctx: &mut Context<'_, Self>) -> ReplyOutcome {
         self.bids.borrow_mut().clear();
         ctx.fail("explicit_macro_fault")
     }
@@ -346,6 +343,92 @@ async fn macro_regressions_non_debug_generic_recursive_wire_all_async_and_standa
             .unwrap(),
         100
     );
+
+    sys.shutdown(Duration::from_secs(2)).await.unwrap();
+}
+
+#[derive(Debug, PartialEq, Eq, Reply)]
+struct CustomGenericReply<T> {
+    item: T,
+    seq: u32,
+}
+
+struct OpaqueForeignType(String);
+
+#[derive(Actor, Default)]
+struct ManualErgonomicActor {
+    seq: u32,
+}
+
+struct GetGeneric<T>(T);
+struct GetOpaque(String);
+struct ParseNum(String);
+
+impl<T: Send + 'static> Message<GetGeneric<T>> for ManualErgonomicActor {
+    type Reply = CustomGenericReply<T>;
+
+    fn handle(
+        &mut self,
+        GetGeneric(item): GetGeneric<T>,
+        _ctx: &mut Context<'_, Self, Self::Reply>,
+    ) -> Self::Reply {
+        self.seq += 1;
+        CustomGenericReply {
+            item,
+            seq: self.seq,
+        }
+    }
+}
+
+impl Message<GetOpaque> for ManualErgonomicActor {
+    type Reply = Val<OpaqueForeignType>;
+
+    fn handle(
+        &mut self,
+        GetOpaque(s): GetOpaque,
+        _ctx: &mut Context<'_, Self, Self::Reply>,
+    ) -> Self::Reply {
+        Val(OpaqueForeignType(s))
+    }
+}
+
+impl Message<ParseNum> for ManualErgonomicActor {
+    type Reply = Result<u64, std::num::ParseIntError>;
+
+    fn handle(
+        &mut self,
+        ParseNum(s): ParseNum,
+        _ctx: &mut Context<'_, Self, Self::Reply>,
+    ) -> Self::Reply {
+        let parsed = s.trim().parse::<u64>()?;
+        Ok(parsed * 2)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn derive_reply_val_escape_hatch_and_question_mark_in_manual_handler() {
+    let sys = ActorSystem::local();
+    let actor = sys.spawn_default::<ManualErgonomicActor>().await.unwrap();
+
+    let r1 = actor.call(GetGeneric("hello")).await.unwrap();
+    assert_eq!(
+        r1,
+        CustomGenericReply {
+            item: "hello",
+            seq: 1
+        }
+    );
+
+    // `Val<OpaqueForeignType>` unwraps directly to `OpaqueForeignType` at the call site!
+    let OpaqueForeignType(inner) = actor.call(GetOpaque("world".into())).await.unwrap();
+    assert_eq!(inner, "world");
+
+    // Native `?` inside `type Reply = Result<T, E>`!
+    assert_eq!(actor.call(ParseNum(" 21 ".into())).await.unwrap(), 42);
+    assert!(matches!(
+        actor.call(ParseNum("not_a_num".into())).await,
+        Err(CallError::Rejected(_))
+    ));
 
     sys.shutdown(Duration::from_secs(2)).await.unwrap();
 }

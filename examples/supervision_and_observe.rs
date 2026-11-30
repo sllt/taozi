@@ -26,10 +26,7 @@ impl Worker {
         (self.incarnation, value)
     }
 
-    pub fn crash(
-        &mut self,
-        ctx: &mut Context<'_, Self, (), Infallible>,
-    ) -> ReplyOutcome<(), Infallible> {
+    pub fn crash(&mut self, ctx: &mut Context<'_, Self>) -> ReplyOutcome {
         ctx.fail("worker_boom")
     }
 }

@@ -26,35 +26,30 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 
 ### 1. Define an Actor and its Messages
 
-Write normal Rust methods inside `#[messages]`. Taozi automatically turns each method (such as `fn inc(&mut self, amount: i64) -> i64`) into a typed message struct (`Inc { amount: i64 }`) — **no `#[derive(Reply)]` required** and **no mandatory `async fn`** for pure in-memory logic:
-
 ```rust
 use taozi::prelude::*;
 
+// Define the actor
 #[derive(Actor, Default)]
 struct Counter {
     count: i64,
 }
 
-#[messages]
-impl Counter {
-    /// Generates `Inc { amount: i64 }` returning `i64`
-    pub fn inc(&mut self, amount: i64) -> i64 {
-        self.count += amount;
-        self.count
-    }
+// Define a message
+struct Inc {
+    amount: i64,
+}
 
-    /// Opt-in async handler only when you actually `.await`
-    #[message(async)]
-    pub async fn delayed_inc(&mut self, amount: i64) -> i64 {
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        self.count += amount;
+// Implement the message handler (synchronous by default — zero BoxFuture allocation!)
+impl Message<Inc> for Counter {
+    type Reply = i64;
+
+    fn handle(&mut self, msg: Inc, _ctx: &mut Context<'_, Self, Self::Reply>) -> Self::Reply {
+        self.count += msg.amount;
         self.count
     }
 }
 ```
-
-> Prefer zero macros? You can also implement `impl Actor` and `impl Message<Inc>` by hand — see [`examples/basic.rs`](examples/basic.rs).
 
 ### 2. Spawn and Interact with the Actor
 
@@ -75,9 +70,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Fire-and-forget (`send`): synchronous & non-blocking (use `send_wait().await` for backpressure)
     counter.send(Inc { amount: 8 })?;
 
-    // Async handler (`call_async`)
-    let count = counter.call_async(DelayedInc { amount: 10 }).await?;
-    assert_eq!(count, 60);
+    let count = counter.call(Inc { amount: 0 }).await?;
+    assert_eq!(count, 50);
 
     sys.shutdown(Duration::from_secs(2)).await?;
     Ok(())
@@ -87,6 +81,37 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 ---
 
 ## Going Further
+
+### Method-Level `#[messages]` Macro (Optional Sugar & Zero-Vtable Closed Enums)
+
+When an actor handles many messages, `#[messages]` generates the message structs and `Message` / `AsyncMessage` / `LocalAsyncMessage` impls from plain methods — **never requiring `#[derive(Reply)]` even for private or third-party return types**, and optionally generating a closed monomorphic `Envelope` enum (`#[messages(closed)]`, 0 vtables & 0 heap boxing):
+
+```rust
+use taozi::prelude::*;
+
+#[derive(Actor, Default)]
+#[actor(closed)]
+struct Counter {
+    count: i64,
+}
+
+#[messages(closed)]
+impl Counter {
+    /// Generates `struct Inc { pub amount: i64 }`
+    pub fn inc(&mut self, amount: i64) -> i64 {
+        self.count += amount;
+        self.count
+    }
+
+    /// Opt-in async handler only when you actually `.await`
+    #[message(async)]
+    pub async fn delayed_inc(&mut self, amount: i64) -> i64 {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        self.count += amount;
+        self.count
+    }
+}
+```
 
 ### Thread-per-Core `!Send` Actors (`Pinned` Mode)
 

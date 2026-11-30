@@ -357,6 +357,49 @@ fn expand_derive_actor(input: &DeriveInput) -> syn::Result<TokenStream2> {
 }
 
 // ============================================================================
+// #[derive(Reply)]
+// ============================================================================
+
+/// Derives `taozi::Reply` as an infallible reply (`type Ok = Self; type Reject = Infallible;`).
+#[proc_macro_derive(Reply)]
+pub fn derive_reply(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    let ident = &input.ident;
+    let mut generics = input.generics.clone();
+    {
+        let where_clause = generics.make_where_clause();
+        for param in &input.generics.params {
+            match param {
+                GenericParam::Type(tp) => {
+                    let tid = &tp.ident;
+                    where_clause
+                        .predicates
+                        .push(syn::parse_quote!(#tid: ::core::marker::Send + 'static));
+                }
+                GenericParam::Lifetime(lp) => {
+                    let lt = &lp.lifetime;
+                    where_clause.predicates.push(syn::parse_quote!(#lt: 'static));
+                }
+                GenericParam::Const(_) => {}
+            }
+        }
+    }
+    let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+    quote! {
+        impl #impl_generics ::taozi::Reply for #ident #ty_generics #where_clause {
+            type Ok = Self;
+            type Reject = ::taozi::Infallible;
+
+            #[inline]
+            fn into_outcome(self) -> ::taozi::ReplyOutcome<Self, ::taozi::Infallible> {
+                ::taozi::ReplyOutcome::Ready(::core::result::Result::Ok(self))
+            }
+        }
+    }
+    .into()
+}
+
+// ============================================================================
 // #[derive(WireSchema)]
 // ============================================================================
 
@@ -710,6 +753,7 @@ enum CtxParamKind {
 enum ReturnShape {
     Unit,
     Plain(Box<Type>),
+    Val(Box<Type>),
     Result { ok: Box<Type>, reject: Box<Type> },
     ReplyOutcome { ok: Box<Type>, reject: Box<Type> },
 }
@@ -718,16 +762,25 @@ impl ReturnShape {
     fn ok_reject(&self) -> (TokenStream2, TokenStream2) {
         match self {
             Self::Unit => (quote! { () }, quote! { ::taozi::Infallible }),
-            Self::Plain(ty) => (quote! { #ty }, quote! { ::taozi::Infallible }),
+            Self::Plain(ty) | Self::Val(ty) => (quote! { #ty }, quote! { ::taozi::Infallible }),
             Self::Result { ok, reject } | Self::ReplyOutcome { ok, reject } => {
                 (quote! { #ok }, quote! { #reject })
             }
         }
     }
 
+    fn reply_ty(&self) -> TokenStream2 {
+        match self {
+            Self::Unit => quote! { () },
+            Self::Plain(ty) | Self::Val(ty) => quote! { ::taozi::Val<#ty> },
+            Self::Result { ok, reject } => quote! { ::core::result::Result<#ok, #reject> },
+            Self::ReplyOutcome { ok, reject } => quote! { ::taozi::ReplyOutcome<#ok, #reject> },
+        }
+    }
+
     fn is_fallible(&self) -> bool {
         match self {
-            Self::Unit | Self::Plain(_) => false,
+            Self::Unit | Self::Plain(_) | Self::Val(_) => false,
             Self::Result { reject, .. } | Self::ReplyOutcome { reject, .. } => {
                 !matches!(
                     reject.as_ref(),
@@ -741,15 +794,11 @@ impl ReturnShape {
         match self {
             Self::Unit => quote! {
                 #expr;
-                ::taozi::ReplyOutcome::ok(())
             },
             Self::Plain(_) => quote! {
-                ::taozi::ReplyOutcome::ok(#expr)
+                ::taozi::Val(#expr)
             },
-            Self::Result { .. } => quote! {
-                ::taozi::ReplyOutcome::Ready(#expr)
-            },
-            Self::ReplyOutcome { .. } => expr,
+            Self::Val(_) | Self::Result { .. } | Self::ReplyOutcome { .. } => expr,
         }
     }
 }
@@ -862,7 +911,13 @@ fn classify_return_type(ret: &ReturnType, self_ty: &Type) -> ReturnShape {
         && let Some(seg) = tp.path.segments.last()
     {
         let name = seg.ident.to_string();
-        if (name == "Result" || name == "ReplyOutcome")
+        if name == "ReplyOutcome" && matches!(seg.arguments, PathArguments::None) {
+            return ReturnShape::ReplyOutcome {
+                ok: Box::new(syn::parse_quote!(())),
+                reject: Box::new(syn::parse_quote!(::taozi::Infallible)),
+            };
+        }
+        if (name == "Result" || name == "ReplyOutcome" || name == "Val")
             && let PathArguments::AngleBracketed(ab) = &seg.arguments
         {
             let type_args: Vec<&Type> = ab
@@ -873,6 +928,9 @@ fn classify_return_type(ret: &ReturnType, self_ty: &Type) -> ReturnShape {
                     _ => None,
                 })
                 .collect();
+            if name == "Val" && type_args.len() == 1 {
+                return ReturnShape::Val(Box::new(type_args[0].clone()));
+            }
             if name == "Result" && type_args.len() == 2 {
                 return ReturnShape::Result {
                     ok: Box::new(type_args[0].clone()),
@@ -1195,14 +1253,18 @@ fn expand_messages(args: &MessagesArgs, mut item_impl: ItemImpl) -> syn::Result<
         }
 
         // 3. Message / AsyncMessage / LocalAsyncMessage implementation
+        let reply_ty = h.ret_shape.reply_ty();
         let mut call_args: Punctuated<TokenStream2, Token![,]> = Punctuated::new();
         for (id, _) in &h.fields {
             call_args.push(quote! { msg.#id });
         }
         match h.ctx_kind {
             CtxParamKind::None => {}
-            CtxParamKind::Context | CtxParamKind::AsyncContext => {
-                call_args.push(quote! { ctx });
+            CtxParamKind::Context => {
+                call_args.push(quote! { __reborrowed_ctx });
+            }
+            CtxParamKind::AsyncContext => {
+                call_args.push(quote! { &mut *__reborrowed_ctx });
             }
             CtxParamKind::ActorCtx => {
                 call_args.push(quote! { &mut *ctx });
@@ -1213,20 +1275,24 @@ fn expand_messages(args: &MessagesArgs, mut item_impl: ItemImpl) -> syn::Result<
 
         match h.dispatch {
             DispatchKind::Sync => {
-                let body = h
-                    .ret_shape
-                    .wrap_expr(quote! { self.#method_ident(#call_args) });
+                let raw_call = if h.ctx_kind == CtxParamKind::Context {
+                    quote! {
+                        ctx.__reborrow_compatible(|__reborrowed_ctx| self.#method_ident(#call_args))
+                    }
+                } else {
+                    quote! { self.#method_ident(#call_args) }
+                };
+                let body = h.ret_shape.wrap_expr(raw_call);
                 trait_impls.push(quote! {
                     impl #impl_generics ::taozi::Message<#msg_full_ty> for #actor_ty #where_clause {
-                        type Ok = #ok_ty;
-                        type Reject = #reject_ty;
+                        type Reply = #reply_ty;
 
                         #[inline]
                         fn handle(
                             &mut self,
                             msg: #msg_full_ty,
-                            ctx: &mut ::taozi::Context<'_, Self, Self::Ok, Self::Reject>,
-                        ) -> ::taozi::ReplyOutcome<Self::Ok, Self::Reject> {
+                            ctx: &mut ::taozi::Context<'_, Self, Self::Reply>,
+                        ) -> Self::Reply {
                             let _ = (&msg, &ctx);
                             #body
                         }
@@ -1234,45 +1300,51 @@ fn expand_messages(args: &MessagesArgs, mut item_impl: ItemImpl) -> syn::Result<
                 });
             }
             DispatchKind::Async => {
-                let body = h
-                    .ret_shape
-                    .wrap_expr(quote! { self.#method_ident(#call_args).await });
+                let raw_call = if h.ctx_kind == CtxParamKind::AsyncContext {
+                    quote! {{
+                        let mut __reborrowed_ctx = ctx.__reborrow_compatible();
+                        self.#method_ident(#call_args).await
+                    }}
+                } else {
+                    quote! { self.#method_ident(#call_args).await }
+                };
+                let body = h.ret_shape.wrap_expr(raw_call);
                 trait_impls.push(quote! {
                     impl #impl_generics ::taozi::AsyncMessage<#msg_full_ty> for #actor_ty #where_clause {
-                        type Ok = #ok_ty;
-                        type Reject = #reject_ty;
+                        type Reply = #reply_ty;
 
-                        fn handle_async<'a>(
-                            &'a mut self,
+                        async fn handle_async(
+                            &mut self,
                             msg: #msg_full_ty,
-                            ctx: &'a mut ::taozi::AsyncContext<Self, Self::Ok, Self::Reject>,
-                        ) -> ::taozi::AsyncHandlerFuture<'a, Self::Ok, Self::Reject> {
-                            ::std::boxed::Box::pin(async move {
-                                let _ = (&msg, &ctx);
-                                #body
-                            })
+                            ctx: &mut ::taozi::AsyncContext<Self, Self::Reply>,
+                        ) -> Self::Reply {
+                            let _ = (&msg, &ctx);
+                            #body
                         }
                     }
                 });
             }
             DispatchKind::LocalAsync => {
-                let body = h
-                    .ret_shape
-                    .wrap_expr(quote! { self.#method_ident(#call_args).await });
+                let raw_call = if h.ctx_kind == CtxParamKind::AsyncContext {
+                    quote! {{
+                        let mut __reborrowed_ctx = ctx.__reborrow_compatible();
+                        self.#method_ident(#call_args).await
+                    }}
+                } else {
+                    quote! { self.#method_ident(#call_args).await }
+                };
+                let body = h.ret_shape.wrap_expr(raw_call);
                 trait_impls.push(quote! {
                     impl #impl_generics ::taozi::LocalAsyncMessage<#msg_full_ty> for #actor_ty #where_clause {
-                        type Ok = #ok_ty;
-                        type Reject = #reject_ty;
+                        type Reply = #reply_ty;
 
-                        fn handle_local_async<'a>(
-                            &'a mut self,
+                        async fn handle_local_async(
+                            &mut self,
                             msg: #msg_full_ty,
-                            ctx: &'a mut ::taozi::AsyncContext<Self, Self::Ok, Self::Reject>,
-                        ) -> ::taozi::LocalAsyncHandlerFuture<'a, Self::Ok, Self::Reject> {
-                            ::std::boxed::Box::pin(async move {
-                                let _ = (&msg, &ctx);
-                                #body
-                            })
+                            ctx: &mut ::taozi::AsyncContext<Self, Self::Reply>,
+                        ) -> Self::Reply {
+                            let _ = (&msg, &ctx);
+                            #body
                         }
                     }
                 });

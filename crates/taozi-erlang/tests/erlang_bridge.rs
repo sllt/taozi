@@ -83,7 +83,7 @@ impl PinnedBook {
     }
 
     /// Faults to trigger supervisor restart while `export_ref` stays registered!
-    pub fn crash_me(&mut self, ctx: &mut Context<'_, Self, (), Infallible>) -> ReplyOutcome<(), Infallible> {
+    pub fn crash_me(&mut self, ctx: &mut Context<'_, Self>) -> ReplyOutcome {
         ctx.fail("simulated_book_fault")
     }
 }
@@ -159,8 +159,8 @@ impl ReentrantPinnedActor {
     pub fn call_beam_roundtrip(
         &mut self,
         delta: u64,
-        ctx: &mut Context<'_, Self, u64, Infallible>,
-    ) -> ReplyOutcome<u64, Infallible> {
+        ctx: &mut Context<'_, Self, u64>,
+    ) -> ReplyOutcome<u64> {
         let (outcome, Some(ticket)) = ctx.defer() else {
             return ReplyOutcome::ok(0);
         };

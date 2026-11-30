@@ -104,50 +104,31 @@ macro_rules! impl_target_actor {
         }
 
         impl Message<Ping> for $ty {
-            type Ok = ();
-            type Reject = Infallible;
-            fn handle(
-                &mut self,
-                _msg: Ping,
-                _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-            ) -> ReplyOutcome<Self::Ok, Self::Reject> {
-                ReplyOutcome::ok(())
-            }
+            type Reply = ();
+            fn handle(&mut self, _msg: Ping, _ctx: &mut Context<'_, Self>) {}
         }
 
         impl Message<StopNormal> for $ty {
-            type Ok = ();
-            type Reject = Infallible;
-            fn handle(
-                &mut self,
-                _msg: StopNormal,
-                ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-            ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+            type Reply = ();
+            fn handle(&mut self, _msg: StopNormal, ctx: &mut Context<'_, Self>) {
                 ctx.stop();
-                ReplyOutcome::ok(())
             }
         }
 
         impl Message<TriggerFault> for $ty {
-            type Ok = ();
-            type Reject = Infallible;
+            type Reply = ReplyOutcome;
             fn handle(
                 &mut self,
                 msg: TriggerFault,
-                ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-            ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+                ctx: &mut Context<'_, Self, Self::Reply>,
+            ) -> Self::Reply {
                 ctx.fail(msg.0)
             }
         }
 
         impl Message<TriggerPanic> for $ty {
-            type Ok = ();
-            type Reject = Infallible;
-            fn handle(
-                &mut self,
-                msg: TriggerPanic,
-                _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-            ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+            type Reply = ();
+            fn handle(&mut self, msg: TriggerPanic, _ctx: &mut Context<'_, Self>) {
                 panic!("{}", msg.0);
             }
         }
@@ -223,104 +204,70 @@ macro_rules! impl_watcher_actor {
         }
 
         impl Message<Ping> for $ty {
-            type Ok = ();
-            type Reject = Infallible;
-            fn handle(
-                &mut self,
-                _msg: Ping,
-                _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-            ) -> ReplyOutcome<Self::Ok, Self::Reject> {
-                ReplyOutcome::ok(())
-            }
+            type Reply = ();
+            fn handle(&mut self, _msg: Ping, _ctx: &mut Context<'_, Self>) {}
         }
 
         impl Message<WatchPid> for $ty {
-            type Ok = Result<MonitorRef, CapacityError>;
-            type Reject = Infallible;
+            type Reply = taozi::Val<Result<MonitorRef, CapacityError>>;
             fn handle(
                 &mut self,
                 msg: WatchPid,
-                ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-            ) -> ReplyOutcome<Self::Ok, Self::Reject> {
-                ReplyOutcome::ok(ctx.monitor(&msg.0))
+                ctx: &mut Context<'_, Self, Self::Reply>,
+            ) -> Self::Reply {
+                taozi::Val(ctx.monitor(&msg.0))
             }
         }
 
         impl Message<Unwatch> for $ty {
-            type Ok = ();
-            type Reject = Infallible;
-            fn handle(
-                &mut self,
-                msg: Unwatch,
-                ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-            ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+            type Reply = ();
+            fn handle(&mut self, msg: Unwatch, ctx: &mut Context<'_, Self>) {
                 ctx.demonitor(msg.0);
-                ReplyOutcome::ok(())
             }
         }
 
         impl Message<LinkPid> for $ty {
-            type Ok = Result<(), CapacityError>;
-            type Reject = Infallible;
+            type Reply = taozi::Val<Result<(), CapacityError>>;
             fn handle(
                 &mut self,
                 msg: LinkPid,
-                ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-            ) -> ReplyOutcome<Self::Ok, Self::Reject> {
-                ReplyOutcome::ok(ctx.link(&msg.0))
+                ctx: &mut Context<'_, Self, Self::Reply>,
+            ) -> Self::Reply {
+                taozi::Val(ctx.link(&msg.0))
             }
         }
 
         impl Message<UnlinkPid> for $ty {
-            type Ok = ();
-            type Reject = Infallible;
-            fn handle(
-                &mut self,
-                msg: UnlinkPid,
-                ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-            ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+            type Reply = ();
+            fn handle(&mut self, msg: UnlinkPid, ctx: &mut Context<'_, Self>) {
                 ctx.unlink(&msg.0);
-                ReplyOutcome::ok(())
             }
         }
 
         impl Message<SetTrapExit> for $ty {
-            type Ok = bool;
-            type Reject = Infallible;
+            type Reply = bool;
             fn handle(
                 &mut self,
                 msg: SetTrapExit,
-                ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-            ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+                ctx: &mut Context<'_, Self, Self::Reply>,
+            ) -> Self::Reply {
                 ctx.set_trap_exit(msg.0);
-                ReplyOutcome::ok(ctx.is_trapping_exit())
+                ctx.is_trapping_exit()
             }
         }
 
         impl Message<BlockThenDemonitor> for $ty {
-            type Ok = ();
-            type Reject = Infallible;
-            fn handle(
-                &mut self,
-                msg: BlockThenDemonitor,
-                ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-            ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+            type Reply = ();
+            fn handle(&mut self, msg: BlockThenDemonitor, ctx: &mut Context<'_, Self>) {
                 msg.gate.wait_in_handler();
                 ctx.demonitor(msg.mref);
-                ReplyOutcome::ok(())
             }
         }
 
         impl Message<HoldGate> for $ty {
-            type Ok = ();
-            type Reject = Infallible;
-            fn handle(
-                &mut self,
-                msg: HoldGate,
-                _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-            ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+            type Reply = ();
+            fn handle(&mut self, msg: HoldGate, _ctx: &mut Context<'_, Self>) {
                 msg.0.wait_in_handler();
-                ReplyOutcome::ok(())
             }
         }
     };
@@ -645,7 +592,7 @@ trait DeadCheck {
 
 impl<A: Actor> DeadCheck for ActorPid<A>
 where
-    A: Message<Ping, Ok = (), Reject = Infallible> + taozi::PackEnvelope<Ping>,
+    A: taozi::PackEnvelope<Ping>,
 {
     fn call_sync_dead_check(&self) -> bool {
         matches!(self.send(Ping), Err(taozi::SendError::Closed(_)))

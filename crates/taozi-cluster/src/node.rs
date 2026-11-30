@@ -15,8 +15,9 @@ use serde::de::DeserializeOwned;
 use taozi::remote::{RemoteLinkError, RemoteLinkHandle, RemoteMonitorHandle, RemoteObserver};
 use taozi::wire::{FixedWidthWire, WireMessage};
 use taozi::{
-    Actor, ActorSystem, Addr, CallFailure, Infallible, Message, MonitorRef, NodeName,
-    ParseRefError, Pid, Ref, SendError, StopReason, parse_ref,
+    Actor, ActorSystem, Addr, AsyncReplyOk, CallFailure, Infallible, LocalAsyncReplyOk, Message,
+    MonitorRef, NodeName, ParseRefError, Pid, Ref, Reply, ReplyOk, ReplyReject, SendError,
+    StopReason, parse_ref,
 };
 use tokio::sync::{Notify, mpsc, oneshot};
 
@@ -2580,7 +2581,7 @@ impl ClusterNode {
         }
     }
 
-    /// Performs a typed infallible remote call (`A::Reject = taozi::Infallible`).
+    /// Performs a typed infallible remote call (`ReplyReject<A, M> = taozi::Infallible`).
     ///
     /// # Errors
     ///
@@ -2591,35 +2592,36 @@ impl ClusterNode {
         target: &Addr,
         msg: M,
         timeout: Duration,
-    ) -> Result<A::Ok, ClusterCallError<M, Infallible>>
+    ) -> Result<ReplyOk<A, M>, ClusterCallError<M, Infallible>>
     where
-        A: Message<M, Reject = Infallible>,
+        A: Message<M>,
+        A::Reply: Reply<Reject = Infallible>,
         M: WireMessage + FixedWidthWire + Serialize,
-        A::Ok: FixedWidthWire + DeserializeOwned,
+        ReplyOk<A, M>: FixedWidthWire + DeserializeOwned,
     {
-        self.call_wire_infallible::<M, A::Ok>(target, None, msg, timeout)
+        self.call_wire_infallible::<M, ReplyOk<A, M>>(target, None, msg, timeout)
             .await
     }
 
-    /// Performs a typed fallible remote call (`Result<A::Ok, A::Reject>`).
+    /// Performs a typed fallible remote call (`Result<ReplyOk<A, M>, ReplyReject<A, M>>`).
     ///
     /// # Errors
     ///
-    /// Returns [`ClusterCallError<M, A::Reject>`] on admission rejection,
+    /// Returns [`ClusterCallError<M, ReplyReject<A, M>>`] on admission rejection,
     /// business rejection, timeout, failure, codec error, or transport error.
     pub async fn call_fallible<A, M>(
         &self,
         target: &Addr,
         msg: M,
         timeout: Duration,
-    ) -> Result<A::Ok, ClusterCallError<M, A::Reject>>
+    ) -> Result<ReplyOk<A, M>, ClusterCallError<M, ReplyReject<A, M>>>
     where
         A: Message<M>,
         M: WireMessage + FixedWidthWire + Serialize,
-        A::Ok: FixedWidthWire + DeserializeOwned,
-        A::Reject: FixedWidthWire + DeserializeOwned,
+        ReplyOk<A, M>: FixedWidthWire + DeserializeOwned,
+        ReplyReject<A, M>: FixedWidthWire + DeserializeOwned,
     {
-        self.call_wire_fallible::<M, A::Ok, A::Reject>(target, None, msg, timeout)
+        self.call_wire_fallible::<M, ReplyOk<A, M>, ReplyReject<A, M>>(target, None, msg, timeout)
             .await
     }
 
@@ -2833,32 +2835,33 @@ impl<A: Actor> RemoteRef<A> {
         &self,
         msg: M,
         timeout: Duration,
-    ) -> Result<A::Ok, ClusterCallError<M, Infallible>>
+    ) -> Result<ReplyOk<A, M>, ClusterCallError<M, Infallible>>
     where
-        A: Message<M, Reject = Infallible>,
+        A: Message<M>,
+        A::Reply: Reply<Reject = Infallible>,
         M: WireMessage + FixedWidthWire + Serialize,
-        A::Ok: FixedWidthWire + DeserializeOwned,
+        ReplyOk<A, M>: FixedWidthWire + DeserializeOwned,
     {
         self.cluster
             .call::<A, M>(&Addr::Ref(self.addr.clone()), msg, timeout)
             .await
     }
 
-    /// Typed fallible sync request-response call (`Result<A::Ok, A::Reject>`).
+    /// Typed fallible sync request-response call (`Result<ReplyOk<A, M>, ReplyReject<A, M>>`).
     ///
     /// # Errors
     ///
-    /// Returns [`ClusterCallError<M, A::Reject>`].
+    /// Returns [`ClusterCallError<M, ReplyReject<A, M>>`].
     pub async fn call_fallible<M>(
         &self,
         msg: M,
         timeout: Duration,
-    ) -> Result<A::Ok, ClusterCallError<M, A::Reject>>
+    ) -> Result<ReplyOk<A, M>, ClusterCallError<M, ReplyReject<A, M>>>
     where
         A: Message<M>,
         M: WireMessage + FixedWidthWire + Serialize,
-        A::Ok: FixedWidthWire + DeserializeOwned,
-        A::Reject: FixedWidthWire + DeserializeOwned,
+        ReplyOk<A, M>: FixedWidthWire + DeserializeOwned,
+        ReplyReject<A, M>: FixedWidthWire + DeserializeOwned,
     {
         self.cluster
             .call_fallible::<A, M>(&Addr::Ref(self.addr.clone()), msg, timeout)
@@ -2874,14 +2877,20 @@ impl<A: Actor> RemoteRef<A> {
         &self,
         msg: M,
         timeout: Duration,
-    ) -> Result<A::Ok, ClusterCallError<M, Infallible>>
+    ) -> Result<AsyncReplyOk<A, M>, ClusterCallError<M, Infallible>>
     where
-        A: taozi::AsyncMessage<M, Reject = Infallible>,
+        A: taozi::AsyncMessage<M>,
+        A::Reply: Reply<Reject = Infallible>,
         M: WireMessage + FixedWidthWire + Serialize,
-        A::Ok: FixedWidthWire + DeserializeOwned,
+        AsyncReplyOk<A, M>: FixedWidthWire + DeserializeOwned,
     {
         self.cluster
-            .call_wire_infallible::<M, A::Ok>(&Addr::Ref(self.addr.clone()), None, msg, timeout)
+            .call_wire_infallible::<M, AsyncReplyOk<A, M>>(
+                &Addr::Ref(self.addr.clone()),
+                None,
+                msg,
+                timeout,
+            )
             .await
     }
 
@@ -2894,14 +2903,20 @@ impl<A: Actor> RemoteRef<A> {
         &self,
         msg: M,
         timeout: Duration,
-    ) -> Result<A::Ok, ClusterCallError<M, Infallible>>
+    ) -> Result<LocalAsyncReplyOk<A, M>, ClusterCallError<M, Infallible>>
     where
-        A: taozi::LocalAsyncMessage<M, Reject = Infallible>,
+        A: taozi::LocalAsyncMessage<M>,
+        A::Reply: Reply<Reject = Infallible>,
         M: WireMessage + FixedWidthWire + Serialize,
-        A::Ok: FixedWidthWire + DeserializeOwned,
+        LocalAsyncReplyOk<A, M>: FixedWidthWire + DeserializeOwned,
     {
         self.cluster
-            .call_wire_infallible::<M, A::Ok>(&Addr::Ref(self.addr.clone()), None, msg, timeout)
+            .call_wire_infallible::<M, LocalAsyncReplyOk<A, M>>(
+                &Addr::Ref(self.addr.clone()),
+                None,
+                msg,
+                timeout,
+            )
             .await
     }
 }
@@ -2952,32 +2967,33 @@ impl<A: Actor> RemotePid<A> {
         &self,
         msg: M,
         timeout: Duration,
-    ) -> Result<A::Ok, ClusterCallError<M, Infallible>>
+    ) -> Result<ReplyOk<A, M>, ClusterCallError<M, Infallible>>
     where
-        A: Message<M, Reject = Infallible>,
+        A: Message<M>,
+        A::Reply: Reply<Reject = Infallible>,
         M: WireMessage + FixedWidthWire + Serialize,
-        A::Ok: FixedWidthWire + DeserializeOwned,
+        ReplyOk<A, M>: FixedWidthWire + DeserializeOwned,
     {
         self.cluster
             .call::<A, M>(&Addr::Pid(self.pid.clone()), msg, timeout)
             .await
     }
 
-    /// Typed fallible sync request-response call (`Result<A::Ok, A::Reject>`).
+    /// Typed fallible sync request-response call (`Result<ReplyOk<A, M>, ReplyReject<A, M>>`).
     ///
     /// # Errors
     ///
-    /// Returns [`ClusterCallError<M, A::Reject>`].
+    /// Returns [`ClusterCallError<M, ReplyReject<A, M>>`].
     pub async fn call_fallible<M>(
         &self,
         msg: M,
         timeout: Duration,
-    ) -> Result<A::Ok, ClusterCallError<M, A::Reject>>
+    ) -> Result<ReplyOk<A, M>, ClusterCallError<M, ReplyReject<A, M>>>
     where
         A: Message<M>,
         M: WireMessage + FixedWidthWire + Serialize,
-        A::Ok: FixedWidthWire + DeserializeOwned,
-        A::Reject: FixedWidthWire + DeserializeOwned,
+        ReplyOk<A, M>: FixedWidthWire + DeserializeOwned,
+        ReplyReject<A, M>: FixedWidthWire + DeserializeOwned,
     {
         self.cluster
             .call_fallible::<A, M>(&Addr::Pid(self.pid.clone()), msg, timeout)
@@ -2993,14 +3009,20 @@ impl<A: Actor> RemotePid<A> {
         &self,
         msg: M,
         timeout: Duration,
-    ) -> Result<A::Ok, ClusterCallError<M, Infallible>>
+    ) -> Result<LocalAsyncReplyOk<A, M>, ClusterCallError<M, Infallible>>
     where
-        A: taozi::LocalAsyncMessage<M, Reject = Infallible>,
+        A: taozi::LocalAsyncMessage<M>,
+        A::Reply: Reply<Reject = Infallible>,
         M: WireMessage + FixedWidthWire + Serialize,
-        A::Ok: FixedWidthWire + DeserializeOwned,
+        LocalAsyncReplyOk<A, M>: FixedWidthWire + DeserializeOwned,
     {
         self.cluster
-            .call_wire_infallible::<M, A::Ok>(&Addr::Pid(self.pid.clone()), None, msg, timeout)
+            .call_wire_infallible::<M, LocalAsyncReplyOk<A, M>>(
+                &Addr::Pid(self.pid.clone()),
+                None,
+                msg,
+                timeout,
+            )
             .await
     }
 }

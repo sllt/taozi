@@ -26,7 +26,7 @@ impl PoolWorker {
         (self.slot, self.incarnation, job_id)
     }
 
-    fn crash_worker(&mut self, ctx: &mut Context<'_, Self, (), Infallible>) -> ReplyOutcome<(), Infallible> {
+    fn crash_worker(&mut self, ctx: &mut Context<'_, Self>) -> ReplyOutcome {
         ctx.fail("worker_fault")
     }
 }
@@ -77,8 +77,8 @@ impl WorkerPool {
     fn dispatch(
         &mut self,
         job_id: u64,
-        ctx: &mut Context<'_, Self, (usize, u64, u64), Infallible>,
-    ) -> ReplyOutcome<(usize, u64, u64), Infallible> {
+        ctx: &mut Context<'_, Self, (usize, u64, u64)>,
+    ) -> ReplyOutcome<(usize, u64, u64)> {
         let worker = &self.workers[self.next % self.workers.len()];
         self.next = self.next.wrapping_add(1);
         ctx.try_forward(worker, Execute { job_id })

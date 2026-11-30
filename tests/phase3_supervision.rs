@@ -106,64 +106,37 @@ impl Actor for SharedWorker {
 }
 
 impl Message<GetInfo> for SharedWorker {
-    type Ok = (Pid, usize, ThreadId);
-    type Reject = Infallible;
-    fn handle(
-        &mut self,
-        _msg: GetInfo,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
-        ReplyOutcome::ok((ctx.pid().clone(), self.generation, std::thread::current().id()))
+    type Reply = (Pid, usize, ThreadId);
+    fn handle(&mut self, _msg: GetInfo, ctx: &mut Context<'_, Self, Self::Reply>) -> Self::Reply {
+        (ctx.pid().clone(), self.generation, std::thread::current().id())
     }
 }
 
 impl Message<CrashPanic> for SharedWorker {
-    type Ok = ();
-    type Reject = Infallible;
-    fn handle(
-        &mut self,
-        _msg: CrashPanic,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    type Reply = ();
+    fn handle(&mut self, _msg: CrashPanic, _ctx: &mut Context<'_, Self>) {
         panic!("shared worker {} panicked", self.id);
     }
 }
 
 impl Message<CrashFault> for SharedWorker {
-    type Ok = ();
-    type Reject = Infallible;
-    fn handle(
-        &mut self,
-        _msg: CrashFault,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    type Reply = ReplyOutcome;
+    fn handle(&mut self, _msg: CrashFault, ctx: &mut Context<'_, Self, Self::Reply>) -> Self::Reply {
         ctx.fail(format!("shared worker {} faulted", self.id))
     }
 }
 
 impl Message<StopNormally> for SharedWorker {
-    type Ok = ();
-    type Reject = Infallible;
-    fn handle(
-        &mut self,
-        _msg: StopNormally,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    type Reply = ();
+    fn handle(&mut self, _msg: StopNormally, ctx: &mut Context<'_, Self>) {
         ctx.stop();
-        ReplyOutcome::ok(())
     }
 }
 
 impl Message<AppendSeq> for SharedWorker {
-    type Ok = ();
-    type Reject = Infallible;
-    fn handle(
-        &mut self,
-        msg: AppendSeq,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    type Reply = ();
+    fn handle(&mut self, msg: AppendSeq, _ctx: &mut Context<'_, Self>) {
         self.log.lock().unwrap().push(msg.0);
-        ReplyOutcome::ok(())
     }
 
     fn on_undelivered(self_state: Option<&mut Self>, msg: AppendSeq, _reason: &StopReason) {
@@ -174,26 +147,16 @@ impl Message<AppendSeq> for SharedWorker {
 }
 
 impl Message<EchoSeq> for SharedWorker {
-    type Ok = (u32, usize);
-    type Reject = Infallible;
-    fn handle(
-        &mut self,
-        msg: EchoSeq,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    type Reply = (u32, usize);
+    fn handle(&mut self, msg: EchoSeq, _ctx: &mut Context<'_, Self, Self::Reply>) -> Self::Reply {
         self.log.lock().unwrap().push(msg.0);
-        ReplyOutcome::ok((msg.0, self.generation))
+        (msg.0, self.generation)
     }
 }
 
 impl Message<WaitGateThenPanic> for SharedWorker {
-    type Ok = ();
-    type Reject = Infallible;
-    fn handle(
-        &mut self,
-        msg: WaitGateThenPanic,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    type Reply = ();
+    fn handle(&mut self, msg: WaitGateThenPanic, _ctx: &mut Context<'_, Self>) {
         msg.0.wait_here();
         panic!("gate panic");
     }
@@ -218,68 +181,42 @@ impl Actor for PinnedWorker {
 }
 
 impl Message<GetInfo> for PinnedWorker {
-    type Ok = (Pid, usize, ThreadId, usize);
-    type Reject = Infallible;
-    fn handle(
-        &mut self,
-        _msg: GetInfo,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
-        ReplyOutcome::ok((
+    type Reply = (Pid, usize, ThreadId, usize);
+    fn handle(&mut self, _msg: GetInfo, ctx: &mut Context<'_, Self, Self::Reply>) -> Self::Reply {
+        (
             ctx.pid().clone(),
             self.generation,
             std::thread::current().id(),
             *self.local_rc.borrow(),
-        ))
+        )
     }
 }
 
 impl Message<CrashPanic> for PinnedWorker {
-    type Ok = ();
-    type Reject = Infallible;
-    fn handle(
-        &mut self,
-        _msg: CrashPanic,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    type Reply = ();
+    fn handle(&mut self, _msg: CrashPanic, _ctx: &mut Context<'_, Self>) {
         panic!("pinned worker {} panicked", self.id);
     }
 }
 
 impl Message<AppendSeq> for PinnedWorker {
-    type Ok = ();
-    type Reject = Infallible;
-    fn handle(
-        &mut self,
-        msg: AppendSeq,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    type Reply = ();
+    fn handle(&mut self, msg: AppendSeq, _ctx: &mut Context<'_, Self>) {
         self.log.lock().unwrap().push(msg.0);
-        ReplyOutcome::ok(())
     }
 }
 
 impl Message<EchoSeq> for PinnedWorker {
-    type Ok = (u32, usize);
-    type Reject = Infallible;
-    fn handle(
-        &mut self,
-        msg: EchoSeq,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    type Reply = (u32, usize);
+    fn handle(&mut self, msg: EchoSeq, _ctx: &mut Context<'_, Self, Self::Reply>) -> Self::Reply {
         self.log.lock().unwrap().push(msg.0);
-        ReplyOutcome::ok((msg.0, self.generation))
+        (msg.0, self.generation)
     }
 }
 
 impl Message<WaitGateThenPanic> for PinnedWorker {
-    type Ok = ();
-    type Reject = Infallible;
-    fn handle(
-        &mut self,
-        msg: WaitGateThenPanic,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    type Reply = ();
+    fn handle(&mut self, msg: WaitGateThenPanic, _ctx: &mut Context<'_, Self>) {
         msg.0.wait_here();
         panic!("pinned gate panic");
     }
@@ -1071,20 +1008,10 @@ impl Actor for HungAsyncActor {
 struct HangForever;
 
 impl AsyncMessage<HangForever> for HungAsyncActor {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ();
 
-    fn handle_async<'a>(
-        &'a mut self,
-        _msg: HangForever,
-        _ctx: &'a mut taozi::AsyncContext<Self, Self::Ok, Self::Reject>,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = ReplyOutcome<Self::Ok, Self::Reject>> + Send + 'a>,
-    > {
-        Box::pin(async move {
-            std::future::pending::<()>().await;
-            ReplyOutcome::ok(())
-        })
+    async fn handle_async(&mut self, _msg: HangForever, _ctx: &mut taozi::AsyncContext<Self>) {
+        std::future::pending::<()>().await;
     }
 }
 
@@ -1344,15 +1271,9 @@ impl Actor for SlowThenExitActor {
 struct BlockOnGate;
 
 impl Message<BlockOnGate> for SlowThenExitActor {
-    type Ok = ();
-    type Reject = Infallible;
-    fn handle(
-        &mut self,
-        _msg: BlockOnGate,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    type Reply = ();
+    fn handle(&mut self, _msg: BlockOnGate, _ctx: &mut Context<'_, Self>) {
         self.gate.wait_here();
-        ReplyOutcome::ok(())
     }
 }
 

@@ -33,8 +33,8 @@ impl QuoteAggregator {
         &mut self,
         symbol: String,
         qty: u64,
-        ctx: &mut Context<'_, Self, u64, Infallible>,
-    ) -> ReplyOutcome<u64, Infallible> {
+        ctx: &mut Context<'_, Self, u64>,
+    ) -> ReplyOutcome<u64> {
         let (outcome, ticket) = ctx.defer();
         let feed = self.feed.clone();
         ctx.request(
@@ -58,8 +58,8 @@ impl QuoteAggregator {
     fn fetch_external_fee(
         &mut self,
         order_usd: u64,
-        ctx: &mut Context<'_, Self, u64, Infallible>,
-    ) -> ReplyOutcome<u64, Infallible> {
+        ctx: &mut Context<'_, Self, u64>,
+    ) -> ReplyOutcome<u64> {
         let (outcome, ticket) = ctx.defer();
         ctx.pipe(
             async move {

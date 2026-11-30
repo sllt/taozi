@@ -131,7 +131,7 @@ pub enum CallFailure {
 }
 
 /// Error returned when enqueuing a message fails; returns ownership of `M`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum SendError<M> {
     /// Target mailbox is at capacity.
     #[error("target actor mailbox is full")]
@@ -145,6 +145,17 @@ pub enum SendError<M> {
     /// The `ActorSystem` is shutting down or already dropped.
     #[error("actor system is shutting down")]
     SystemShutdown(M),
+}
+
+impl<M> fmt::Debug for SendError<M> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MailboxFull(_) => f.debug_tuple("MailboxFull").finish_non_exhaustive(),
+            Self::Closed(_) => f.debug_tuple("Closed").finish_non_exhaustive(),
+            Self::NotFound(_) => f.debug_tuple("NotFound").finish_non_exhaustive(),
+            Self::SystemShutdown(_) => f.debug_tuple("SystemShutdown").finish_non_exhaustive(),
+        }
+    }
 }
 
 impl<M> SendError<M> {
@@ -172,7 +183,7 @@ impl<M> SendError<M> {
 }
 
 /// Error returned by a request-response `call`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum CallError<M, Reject = Infallible> {
     /// Sending the request message failed prior to queueing; returns `M`.
     #[error(transparent)]
@@ -192,6 +203,19 @@ pub enum CallError<M, Reject = Infallible> {
     /// Call was explicitly canceled.
     #[error("call was canceled")]
     Canceled,
+}
+
+impl<M, Reject: fmt::Debug> fmt::Debug for CallError<M, Reject> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Send(err) => f.debug_tuple("Send").field(err).finish(),
+            Self::Rejected(rej) => f.debug_tuple("Rejected").field(rej).finish(),
+            Self::Failed(fail) => f.debug_tuple("Failed").field(fail).finish(),
+            Self::Timeout => f.write_str("Timeout"),
+            Self::SelfCall => f.write_str("SelfCall"),
+            Self::Canceled => f.write_str("Canceled"),
+        }
+    }
 }
 
 /// Error returned when a bounded runtime resource quota is exhausted.

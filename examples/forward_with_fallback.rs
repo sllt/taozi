@@ -49,14 +49,9 @@ impl Gateway {
 }
 
 impl Message<Compute> for Gateway {
-    type Ok = i32;
-    type Reject = ComputeError;
+    type Reply = ReplyOutcome<i32, ComputeError>;
 
-    fn handle(
-        &mut self,
-        msg: Compute,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, msg: Compute, ctx: &mut Context<'_, Self, Self::Reply>) -> Self::Reply {
         if let Some(ref primary) = self.primary {
             match ctx.try_forward(primary, msg) {
                 Ok(delegated) => return delegated,

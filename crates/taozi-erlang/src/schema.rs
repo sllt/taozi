@@ -12,8 +12,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use taozi::wire::WireMessage;
 use taozi::{
-    Actor, ActorSystem, Addr, AsyncMessage, CallCompletion, CallFailure, CallHandle,
-    LocalAsyncMessage, Message, PackAsyncEnvelope, PackEnvelope, PackLocalAsyncEnvelope, SendError,
+    Actor, ActorSystem, Addr, AsyncReplyOk, AsyncReplyReject, CallCompletion, CallFailure,
+    CallHandle, LocalAsyncReplyOk, LocalAsyncReplyReject, PackAsyncEnvelope, PackEnvelope,
+    PackLocalAsyncEnvelope, ReplyOk, ReplyReject, SendError,
 };
 
 /// Result of synchronous wire-order admission for an inbound `$gen_cast` or bare `!` message.
@@ -212,12 +213,12 @@ impl<A: Actor> ErlangRouter<A> {
         }
     }
 
-    /// Registers an infallible synchronous [`Message<M>`] handler.
+    /// Registers an infallible synchronous [`Message<M>`](taozi::Message) handler.
     pub fn register_sync<M>(&mut self) -> &mut Self
     where
         A: PackEnvelope<M>,
         M: WireMessage + DeserializeOwned + Send + 'static,
-        <A as Message<M>>::Ok: Serialize,
+        ReplyOk<A, M>: Serialize,
     {
         let tag = resolve_tag::<M>();
         let raw_reply = M::ERLANG_REPLY_RAW;
@@ -243,13 +244,13 @@ impl<A: Actor> ErlangRouter<A> {
         self
     }
 
-    /// Registers a fallible synchronous [`Message<M>`] handler (`Reject: Serialize`).
+    /// Registers a fallible synchronous [`Message<M>`](taozi::Message) handler (`Reject: Serialize`).
     pub fn register_fallible_sync<M>(&mut self) -> &mut Self
     where
         A: PackEnvelope<M>,
         M: WireMessage + DeserializeOwned + Send + 'static,
-        <A as Message<M>>::Ok: Serialize,
-        <A as Message<M>>::Reject: Serialize,
+        ReplyOk<A, M>: Serialize,
+        ReplyReject<A, M>: Serialize,
     {
         let tag = resolve_tag::<M>();
         let raw_reply = M::ERLANG_REPLY_RAW;
@@ -275,12 +276,12 @@ impl<A: Actor> ErlangRouter<A> {
         self
     }
 
-    /// Registers an infallible Tier A [`AsyncMessage<M>`] handler.
+    /// Registers an infallible Tier A [`AsyncMessage<M>`](taozi::AsyncMessage) handler.
     pub fn register_async<M>(&mut self) -> &mut Self
     where
         A: PackAsyncEnvelope<M>,
         M: WireMessage + DeserializeOwned + Send + 'static,
-        <A as AsyncMessage<M>>::Ok: Serialize,
+        AsyncReplyOk<A, M>: Serialize,
     {
         let tag = resolve_tag::<M>();
         let raw_reply = M::ERLANG_REPLY_RAW;
@@ -306,13 +307,13 @@ impl<A: Actor> ErlangRouter<A> {
         self
     }
 
-    /// Registers a fallible Tier A [`AsyncMessage<M>`] handler (`Reject: Serialize`).
+    /// Registers a fallible Tier A [`AsyncMessage<M>`](taozi::AsyncMessage) handler (`Reject: Serialize`).
     pub fn register_fallible_async<M>(&mut self) -> &mut Self
     where
         A: PackAsyncEnvelope<M>,
         M: WireMessage + DeserializeOwned + Send + 'static,
-        <A as AsyncMessage<M>>::Ok: Serialize,
-        <A as AsyncMessage<M>>::Reject: Serialize,
+        AsyncReplyOk<A, M>: Serialize,
+        AsyncReplyReject<A, M>: Serialize,
     {
         let tag = resolve_tag::<M>();
         let raw_reply = M::ERLANG_REPLY_RAW;
@@ -338,12 +339,12 @@ impl<A: Actor> ErlangRouter<A> {
         self
     }
 
-    /// Registers an infallible Tier B `!Send` [`LocalAsyncMessage<M>`] handler.
+    /// Registers an infallible Tier B `!Send` [`LocalAsyncMessage<M>`](taozi::LocalAsyncMessage) handler.
     pub fn register_local_async<M>(&mut self) -> &mut Self
     where
         A: PackLocalAsyncEnvelope<M>,
         M: WireMessage + DeserializeOwned + Send + 'static,
-        <A as LocalAsyncMessage<M>>::Ok: Serialize,
+        LocalAsyncReplyOk<A, M>: Serialize,
     {
         let tag = resolve_tag::<M>();
         let raw_reply = M::ERLANG_REPLY_RAW;
@@ -369,13 +370,13 @@ impl<A: Actor> ErlangRouter<A> {
         self
     }
 
-    /// Registers a fallible Tier B `!Send` [`LocalAsyncMessage<M>`] handler (`Reject: Serialize`).
+    /// Registers a fallible Tier B `!Send` [`LocalAsyncMessage<M>`](taozi::LocalAsyncMessage) handler (`Reject: Serialize`).
     pub fn register_fallible_local_async<M>(&mut self) -> &mut Self
     where
         A: PackLocalAsyncEnvelope<M>,
         M: WireMessage + DeserializeOwned + Send + 'static,
-        <A as LocalAsyncMessage<M>>::Ok: Serialize,
-        <A as LocalAsyncMessage<M>>::Reject: Serialize,
+        LocalAsyncReplyOk<A, M>: Serialize,
+        LocalAsyncReplyReject<A, M>: Serialize,
     {
         let tag = resolve_tag::<M>();
         let raw_reply = M::ERLANG_REPLY_RAW;
@@ -673,7 +674,7 @@ fn dispatch_begin_call_sync<A, M, F>(
 where
     A: PackEnvelope<M>,
     M: Send + 'static,
-    F: FnOnce(CallCompletion<<A as Message<M>>::Ok, <A as Message<M>>::Reject>) + Send + 'static,
+    F: FnOnce(CallCompletion<ReplyOk<A, M>, ReplyReject<A, M>>) + Send + 'static,
 {
     match target {
         Addr::Pid(pid) => match system.resolve_pid::<A>(pid) {
@@ -697,9 +698,7 @@ fn dispatch_begin_call_async<A, M, F>(
 where
     A: PackAsyncEnvelope<M>,
     M: Send + 'static,
-    F: FnOnce(CallCompletion<<A as AsyncMessage<M>>::Ok, <A as AsyncMessage<M>>::Reject>)
-        + Send
-        + 'static,
+    F: FnOnce(CallCompletion<AsyncReplyOk<A, M>, AsyncReplyReject<A, M>>) + Send + 'static,
 {
     match target {
         Addr::Pid(pid) => match system.resolve_pid::<A>(pid) {
@@ -723,9 +722,8 @@ fn dispatch_begin_call_local_async<A, M, F>(
 where
     A: PackLocalAsyncEnvelope<M>,
     M: Send + 'static,
-    F: FnOnce(
-            CallCompletion<<A as LocalAsyncMessage<M>>::Ok, <A as LocalAsyncMessage<M>>::Reject>,
-        ) + Send
+    F: FnOnce(CallCompletion<LocalAsyncReplyOk<A, M>, LocalAsyncReplyReject<A, M>>)
+        + Send
         + 'static,
 {
     match target {

@@ -24,17 +24,12 @@ struct Inc {
 }
 
 impl Message<Inc> for Counter {
-    type Ok = i64;
-    type Reject = Infallible;
+    type Reply = i64;
 
-    fn handle(
-        &mut self,
-        msg: Inc,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, msg: Inc, _ctx: &mut Context<'_, Self, Self::Reply>) -> Self::Reply {
         self.count += i64::from(msg.amount);
         println!("Incrementing count by {} -> {}", msg.amount, self.count);
-        ReplyOutcome::Ready(Ok(self.count))
+        self.count
     }
 }
 
@@ -43,18 +38,17 @@ impl Message<Inc> for Counter {
 struct DivideBy(i64);
 
 impl Message<DivideBy> for Counter {
-    type Ok = i64;
-    type Reject = &'static str;
+    type Reply = Result<i64, &'static str>;
 
     fn handle(
         &mut self,
         DivideBy(divisor): DivideBy,
-        _ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+        _ctx: &mut Context<'_, Self, Self::Reply>,
+    ) -> Self::Reply {
         if divisor == 0 {
-            ReplyOutcome::Ready(Err("division by zero"))
+            Err("division by zero")
         } else {
-            ReplyOutcome::Ready(Ok(self.count / divisor))
+            Ok(self.count / divisor)
         }
     }
 }
@@ -63,14 +57,9 @@ impl Message<DivideBy> for Counter {
 struct ForceFault;
 
 impl Message<ForceFault> for Counter {
-    type Ok = ();
-    type Reject = Infallible;
+    type Reply = ReplyOutcome;
 
-    fn handle(
-        &mut self,
-        _msg: ForceFault,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+    fn handle(&mut self, _msg: ForceFault, ctx: &mut Context<'_, Self, Self::Reply>) -> Self::Reply {
         ctx.fail("fatal_hardware_error")
     }
 }

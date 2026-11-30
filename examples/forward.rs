@@ -39,21 +39,20 @@ struct ForwardDamage {
 }
 
 impl Message<ForwardDamage> for PlayersRouter {
-    type Ok = f32;
-    type Reject = &'static str;
+    type Reply = ReplyOutcome<f32, &'static str>;
 
     fn handle(
         &mut self,
         msg: ForwardDamage,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject> {
+        ctx: &mut Context<'_, Self, Self::Reply>,
+    ) -> Self::Reply {
         let Some(player) = self.players.get(&msg.player_id) else {
-            return ReplyOutcome::Ready(Err("unknown_player"));
+            return ReplyOutcome::reject("unknown_player");
         };
         // Transfers the caller's reply ticket straight into `player`'s mailbox (0 allocations!).
         match ctx.try_forward(player, Damage { amount: msg.amount }) {
             Ok(delegated) => delegated,
-            Err(_) => ReplyOutcome::Ready(Err("player_unavailable")),
+            Err(_) => ReplyOutcome::reject("player_unavailable"),
         }
     }
 }

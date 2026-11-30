@@ -67,8 +67,8 @@ impl PinnedBook {
     pub fn reply_and_crash(
         &mut self,
         tag: String,
-        ctx: &mut Context<'_, Self, String, Infallible>,
-    ) -> ReplyOutcome<String, Infallible> {
+        ctx: &mut Context<'_, Self, String>,
+    ) -> ReplyOutcome<String> {
         // Reply first via deferred ticket AND immediately fail this incarnation so
         // `Reply-before-DOWN` delivers `{ok, tag}` strictly before `{'DOWN', ...}`
         // AND the supervisor immediately restarts a fresh incarnation!
@@ -167,8 +167,8 @@ impl ReentSvc {
     pub fn roundtrip_beam(
         &mut self,
         delta: u64,
-        ctx: &mut Context<'_, Self, u64, Infallible>,
-    ) -> ReplyOutcome<u64, Infallible> {
+        ctx: &mut Context<'_, Self, u64>,
+    ) -> ReplyOutcome<u64> {
         let (outcome, Some(ticket)) = ctx.defer() else {
             return ReplyOutcome::ok(0);
         };

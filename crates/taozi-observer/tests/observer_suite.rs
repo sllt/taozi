@@ -67,7 +67,7 @@ impl PinnedOrderBook {
         b.len()
     }
 
-    pub fn crash(&mut self, ctx: &mut Context<'_, Self, (), Infallible>) -> ReplyOutcome<(), Infallible> {
+    pub fn crash(&mut self, ctx: &mut Context<'_, Self>) -> ReplyOutcome {
         ctx.fail("simulated_book_crash")
     }
 

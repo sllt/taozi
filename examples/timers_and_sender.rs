@@ -65,8 +65,8 @@ struct CallerActor {
 impl CallerActor {
     fn ping_target(
         &mut self,
-        ctx: &mut Context<'_, Self, Option<String>, Infallible>,
-    ) -> ReplyOutcome<Option<String>, Infallible> {
+        ctx: &mut Context<'_, Self, Option<String>>,
+    ) -> ReplyOutcome<Option<String>> {
         let (outcome, ticket) = ctx.defer();
         let target = self.target.clone();
         ctx.request(&target, Greet, Some(Duration::from_secs(2)), move |_a, res, _c| {

@@ -18,7 +18,7 @@ use crate::bridge::ErlangBridge;
 use crate::error::ErlangBridgeError;
 
 /// Extension trait adding non-blocking outbound BEAM `gen_server:call` to
-/// [`ActorCtx<'_, A>`] (and automatically [`Context<'_, A, Ok, Reject>`](taozi::Context)
+/// [`ActorCtx<'_, A>`] (and automatically [`Context<'_, A, R>`](taozi::Context)
 /// via `DerefMut`).
 pub trait ErlangCtxExt<A: Actor> {
     /// Non-blockingly invokes a remote BEAM `gen_server:call` using [`ActorCtx::pipe`],

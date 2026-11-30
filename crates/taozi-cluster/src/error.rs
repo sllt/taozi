@@ -103,7 +103,7 @@ pub enum ClusterError {
 
 /// Error returned by one-way remote [`ClusterNode::send`](crate::ClusterNode::send),
 /// preserving ownership of `M` when rejected prior to wire transmission.
-#[derive(Debug, thiserror::Error)]
+#[derive(thiserror::Error)]
 pub enum ClusterSendError<M> {
     /// Local or remote enqueue failed cleanly before transmission.
     #[error(transparent)]
@@ -118,6 +118,18 @@ pub enum ClusterSendError<M> {
     },
 }
 
+impl<M> std::fmt::Debug for ClusterSendError<M> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Send(e) => f.debug_tuple("Send").field(e).finish(),
+            Self::Cluster { error, .. } => f
+                .debug_struct("Cluster")
+                .field("error", error)
+                .finish_non_exhaustive(),
+        }
+    }
+}
+
 impl<M> ClusterSendError<M> {
     /// Extracts the undelivered message `M`.
     #[inline]
@@ -130,7 +142,7 @@ impl<M> ClusterSendError<M> {
 }
 
 /// Error returned by a remote request-response call.
-#[derive(Debug, thiserror::Error)]
+#[derive(thiserror::Error)]
 pub enum ClusterCallError<M, Reject = Infallible> {
     /// Request was rejected at admission (`MailboxFull`, `Closed`, `NotFound`, `SystemShutdown`).
     #[error("remote send error: {0}")]
@@ -153,6 +165,20 @@ pub enum ClusterCallError<M, Reject = Infallible> {
     /// Underlying transport / peer disconnect / directory error.
     #[error(transparent)]
     Cluster(#[from] ClusterError),
+}
+
+impl<M, Reject: std::fmt::Debug> std::fmt::Debug for ClusterCallError<M, Reject> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Send(e) => f.debug_tuple("Send").field(e).finish(),
+            Self::Rejected(r) => f.debug_tuple("Rejected").field(r).finish(),
+            Self::Failed(fail) => f.debug_tuple("Failed").field(fail).finish(),
+            Self::Timeout => f.write_str("Timeout"),
+            Self::UnknownMessage => f.write_str("UnknownMessage"),
+            Self::Codec(s) => f.debug_tuple("Codec").field(s).finish(),
+            Self::Cluster(e) => f.debug_tuple("Cluster").field(e).finish(),
+        }
+    }
 }
 
 /// Untyped error returned by [`ClusterNode::call_raw`](crate::ClusterNode::call_raw).

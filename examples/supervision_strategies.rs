@@ -27,10 +27,7 @@ impl ServiceChild {
         (self.role, self.generation)
     }
 
-    fn fail_now(
-        &mut self,
-        ctx: &mut Context<'_, Self, (), Infallible>,
-    ) -> ReplyOutcome<(), Infallible> {
+    fn fail_now(&mut self, ctx: &mut Context<'_, Self>) -> ReplyOutcome {
         ctx.fail("simulated_service_crash")
     }
 }

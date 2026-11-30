@@ -16,6 +16,7 @@ use crate::error::{
 use crate::handle::{ActorPid, IntoTarget};
 use crate::mailbox::CompactSender;
 use crate::process::ProcessRuntime;
+use crate::reply::Reply;
 use crate::supervision::Strategy;
 use crate::system::SpawnOptions;
 use crate::timer::TimerRef;
@@ -131,10 +132,11 @@ pub trait Actor: Sized + 'static {
     }
 }
 
-/// Outcome returned from [`Message::handle`] or [`AsyncMessage::handle_async`].
+/// Outcome returned when a handler needs explicit reply delegation (`defer`,
+/// `try_forward`, or `fail`), or returned indirectly via [`Reply::into_outcome`].
 #[must_use = "ReplyOutcome must be returned from message handler"]
 #[derive(Debug, PartialEq, Eq)]
-pub enum ReplyOutcome<Ok, Reject = Infallible> {
+pub enum ReplyOutcome<Ok = (), Reject = Infallible> {
     /// Reply immediately with a business `Ok` or `Reject` result.
     Ready(Result<Ok, Reject>),
     /// Reply responsibility was deferred or forwarded (or the handler faulted).
@@ -152,6 +154,20 @@ impl<Ok, Reject> ReplyOutcome<Ok, Reject> {
     #[inline]
     pub const fn reject(err: Reject) -> Self {
         Self::Ready(Err(err))
+    }
+}
+
+impl<Ok, Reject> From<Ok> for ReplyOutcome<Ok, Reject> {
+    #[inline]
+    fn from(val: Ok) -> Self {
+        Self::Ready(Ok(val))
+    }
+}
+
+impl<Ok, Reject> From<Result<Ok, Reject>> for ReplyOutcome<Ok, Reject> {
+    #[inline]
+    fn from(res: Result<Ok, Reject>) -> Self {
+        Self::Ready(res)
     }
 }
 
@@ -331,7 +347,7 @@ impl<A: Actor> ActorCtx<'_, A> {
     where
         B: PackEnvelope<M2>,
         M2: Send + 'static,
-        F: FnOnce(&mut A, Result<B::Ok, CallError<M2, B::Reject>>, &mut ActorCtx<'_, A>)
+        F: FnOnce(&mut A, Result<ReplyOk<B, M2>, CallError<M2, ReplyReject<B, M2>>>, &mut ActorCtx<'_, A>)
             + Send
             + 'static,
     {
@@ -596,16 +612,22 @@ impl<A: Actor> ActorCtx<'_, A> {
     }
 }
 
+/// Return tuple of [`Context::defer`] and [`AsyncContext::defer`].
+pub type DeferredReply<R> = (
+    ReplyOutcome<<R as Reply>::Ok, <R as Reply>::Reject>,
+    Option<ReplyTicket<<R as Reply>::Ok, <R as Reply>::Reject>>,
+);
+
 /// Per-message execution context passed to [`Message::handle`].
 ///
 /// Dereferences mutably to [`ActorCtx`] and owns the optional typed
 /// [`ReplyTicket`] for request-response `call` messages.
-pub struct Context<'a, A: Actor, Ok = (), Reject = Infallible> {
+pub struct Context<'a, A: Actor, R: Reply = ()> {
     base: ActorCtx<'a, A>,
-    ticket: Option<ReplyTicket<Ok, Reject>>,
+    ticket: Option<ReplyTicket<R::Ok, R::Reject>>,
 }
 
-impl<'a, A: Actor, Ok, Reject> Deref for Context<'a, A, Ok, Reject> {
+impl<'a, A: Actor, R: Reply> Deref for Context<'a, A, R> {
     type Target = ActorCtx<'a, A>;
 
     #[inline]
@@ -614,18 +636,18 @@ impl<'a, A: Actor, Ok, Reject> Deref for Context<'a, A, Ok, Reject> {
     }
 }
 
-impl<A: Actor, Ok, Reject> DerefMut for Context<'_, A, Ok, Reject> {
+impl<A: Actor, R: Reply> DerefMut for Context<'_, A, R> {
     #[inline]
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.base
     }
 }
 
-impl<A: Actor, Ok: Send + 'static, Reject: Send + 'static> Context<'_, A, Ok, Reject> {
+impl<A: Actor, R: Reply> Context<'_, A, R> {
     /// Marks the current incarnation as faulted with an unrecoverable
     /// [`Actor::Fault`] and returns [`ReplyOutcome::Delegated`].
     #[inline]
-    pub fn fail(&mut self, fault: A::Fault) -> ReplyOutcome<Ok, Reject> {
+    pub fn fail(&mut self, fault: A::Fault) -> ReplyOutcome<R::Ok, R::Reject> {
         self.base.set_fault(fault);
         ReplyOutcome::Delegated
     }
@@ -633,7 +655,7 @@ impl<A: Actor, Ok: Send + 'static, Reject: Send + 'static> Context<'_, A, Ok, Re
     /// Defers replying to this `call`, returning [`ReplyOutcome::Delegated`]
     /// alongside the optional [`ReplyTicket`] (`None` for one-way `send`).
     #[inline]
-    pub fn defer(&mut self) -> (ReplyOutcome<Ok, Reject>, Option<ReplyTicket<Ok, Reject>>) {
+    pub fn defer(&mut self) -> DeferredReply<R> {
         (ReplyOutcome::Delegated, self.ticket.take())
     }
 
@@ -651,9 +673,10 @@ impl<A: Actor, Ok: Send + 'static, Reject: Send + 'static> Context<'_, A, Ok, Re
         &mut self,
         target: impl IntoTarget<B>,
         msg: M2,
-    ) -> Result<ReplyOutcome<Ok, Reject>, SendError<M2>>
+    ) -> Result<ReplyOutcome<R::Ok, R::Reject>, SendError<M2>>
     where
-        B: PackEnvelope<M2, Ok = Ok, Reject = Reject>,
+        B: PackEnvelope<M2>,
+        B::Reply: Reply<Ok = R::Ok, Reject = R::Reject>,
         M2: Send + 'static,
     {
         let raw_reply = self.ticket.take().map(ReplyTicket::into_raw);
@@ -667,27 +690,107 @@ impl<A: Actor, Ok: Send + 'static, Reject: Send + 'static> Context<'_, A, Ok, Re
             }
         }
     }
+
+    /// Reborrows `self` as a compatible `Context<'_, A, R2>` sharing `(Ok, Reject)`
+    /// while preserving unwind-safe ticket ownership. Used by `#[messages]`.
+    #[doc(hidden)]
+    #[inline]
+    pub fn __reborrow_compatible<R2, Out>(
+        &mut self,
+        f: impl FnOnce(&mut Context<'_, A, R2>) -> Out,
+    ) -> Out
+    where
+        R2: Reply<Ok = R::Ok, Reject = R::Reject>,
+    {
+        struct ReborrowGuard<'b, 'c, A: Actor, R: Reply, R2: Reply<Ok = R::Ok, Reject = R::Reject>> {
+            orig_ticket: &'b mut Option<ReplyTicket<R::Ok, R::Reject>>,
+            tmp: Context<'c, A, R2>,
+        }
+
+        impl<A: Actor, R: Reply, R2: Reply<Ok = R::Ok, Reject = R::Reject>> Drop
+            for ReborrowGuard<'_, '_, A, R, R2>
+        {
+            #[inline]
+            fn drop(&mut self) {
+                *self.orig_ticket = self.tmp.ticket.take();
+            }
+        }
+
+        let ticket = self.ticket.take();
+        let mut guard = ReborrowGuard::<A, R, R2> {
+            orig_ticket: &mut self.ticket,
+            tmp: Context {
+                base: self.base.reborrow(),
+                ticket,
+            },
+        };
+        f(&mut guard.tmp)
+    }
 }
 
-/// Execution context passed to [`AsyncMessage::handle_async`].
+/// Execution context passed to [`AsyncMessage::handle_async`] and
+/// [`LocalAsyncMessage::handle_local_async`].
 ///
 /// Checked out with ownership of the actor onto a Tokio task so asynchronous
 /// handlers never block synchronous hot workers.
-pub struct AsyncContext<A: Actor, Ok = (), Reject = Infallible> {
+pub struct AsyncContext<A: Actor, R: Reply = ()> {
     pid: Pid,
     sender: Option<Addr>,
     stop_requested: bool,
     fault: Option<A::Fault>,
-    ticket: Option<ReplyTicket<Ok, Reject>>,
+    ticket: Option<ReplyTicket<R::Ok, R::Reject>>,
     completed: bool,
 }
 
-impl<A: Actor, Ok: Send + 'static, Reject: Send + 'static> AsyncContext<A, Ok, Reject> {
+/// Panic- and cancellation-safe reborrow guard for [`AsyncContext`].
+#[doc(hidden)]
+pub struct AsyncContextReborrow<'a, A: Actor, R: Reply, R2: Reply<Ok = R::Ok, Reject = R::Reject>> {
+    outer: &'a mut AsyncContext<A, R>,
+    inner: AsyncContext<A, R2>,
+}
+
+impl<A: Actor, R: Reply, R2: Reply<Ok = R::Ok, Reject = R::Reject>> Deref
+    for AsyncContextReborrow<'_, A, R, R2>
+{
+    type Target = AsyncContext<A, R2>;
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
+}
+
+impl<A: Actor, R: Reply, R2: Reply<Ok = R::Ok, Reject = R::Reject>> DerefMut
+    for AsyncContextReborrow<'_, A, R, R2>
+{
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.inner
+    }
+}
+
+impl<A: Actor, R: Reply, R2: Reply<Ok = R::Ok, Reject = R::Reject>> Drop
+    for AsyncContextReborrow<'_, A, R, R2>
+{
+    #[inline]
+    fn drop(&mut self) {
+        self.inner.completed = true;
+        if self.inner.stop_requested {
+            self.outer.stop_requested = true;
+        }
+        if let Some(fault) = self.inner.fault.take() {
+            self.outer.fault = Some(fault);
+        }
+        self.outer.ticket = self.inner.ticket.take();
+    }
+}
+
+impl<A: Actor, R: Reply> AsyncContext<A, R> {
     #[inline]
     pub(crate) fn new(
         pid: Pid,
         sender: Option<Addr>,
-        ticket: Option<ReplyTicket<Ok, Reject>>,
+        ticket: Option<ReplyTicket<R::Ok, R::Reject>>,
     ) -> Self {
         Self {
             pid,
@@ -719,21 +822,39 @@ impl<A: Actor, Ok: Send + 'static, Reject: Send + 'static> AsyncContext<A, Ok, R
 
     /// Marks the actor as faulted and returns [`ReplyOutcome::Delegated`].
     #[inline]
-    pub fn fail(&mut self, fault: A::Fault) -> ReplyOutcome<Ok, Reject> {
+    pub fn fail(&mut self, fault: A::Fault) -> ReplyOutcome<R::Ok, R::Reject> {
         self.fault = Some(fault);
         ReplyOutcome::Delegated
     }
 
     /// Defers replying, transferring the typed [`ReplyTicket`] to the caller.
     #[inline]
-    pub fn defer(&mut self) -> (ReplyOutcome<Ok, Reject>, Option<ReplyTicket<Ok, Reject>>) {
+    pub fn defer(&mut self) -> DeferredReply<R> {
         (ReplyOutcome::Delegated, self.ticket.take())
+    }
+
+    /// Reborrows `self` as a compatible `AsyncContext<A, R2>` across `.await` points.
+    #[doc(hidden)]
+    #[inline]
+    pub fn __reborrow_compatible<R2>(&mut self) -> AsyncContextReborrow<'_, A, R, R2>
+    where
+        R2: Reply<Ok = R::Ok, Reject = R::Reject>,
+    {
+        let inner = AsyncContext {
+            pid: self.pid.clone(),
+            sender: self.sender.clone(),
+            stop_requested: false,
+            fault: None,
+            ticket: self.ticket.take(),
+            completed: false,
+        };
+        AsyncContextReborrow { outer: self, inner }
     }
 
     #[inline]
     pub(crate) fn finish(
         mut self,
-        out: ReplyOutcome<Ok, Reject>,
+        out: ReplyOutcome<R::Ok, R::Reject>,
     ) -> (Result<(), A::Fault>, bool) {
         self.completed = true;
         if let Some(fault) = self.fault.take() {
@@ -750,7 +871,7 @@ impl<A: Actor, Ok: Send + 'static, Reject: Send + 'static> AsyncContext<A, Ok, R
     }
 }
 
-impl<A: Actor, Ok, Reject> Drop for AsyncContext<A, Ok, Reject> {
+impl<A: Actor, R: Reply> Drop for AsyncContext<A, R> {
     fn drop(&mut self) {
         if !self.completed
             && let Some(ticket) = self.ticket.take()
@@ -765,18 +886,12 @@ impl<A: Actor, Ok, Reject> Drop for AsyncContext<A, Ok, Reject> {
 ///
 /// Cross-actor messages always require `M: Send + 'static`.
 pub trait Message<M: Send + 'static>: Actor {
-    /// Business success reply type (any `Send + 'static` type; no `#[derive(Reply)]` required).
-    type Ok: Send + 'static;
-
-    /// Expected business rejection type (never crashes the actor).
-    type Reject: std::fmt::Debug + Send + 'static;
+    /// Reply returned to callers (e.g. `()`, `i64`, `String`, `Result<T, E>`,
+    /// [`Val<T>`](crate::reply::Val), or [`ReplyOutcome<T, E>`]).
+    type Reply: Reply;
 
     /// Handles a single message synchronously on the actor's turn.
-    fn handle(
-        &mut self,
-        msg: M,
-        ctx: &mut Context<'_, Self, Self::Ok, Self::Reject>,
-    ) -> ReplyOutcome<Self::Ok, Self::Reject>;
+    fn handle(&mut self, msg: M, ctx: &mut Context<'_, Self, Self::Reply>) -> Self::Reply;
 
     /// Dead-letter hook called when an unexecuted one-way message is drained on termination.
     ///
@@ -785,31 +900,38 @@ pub trait Message<M: Send + 'static>: Actor {
     fn on_undelivered(_state: Option<&mut Self>, _msg: M, _reason: &StopReason) {}
 }
 
-/// Boxed `Send` future returned by [`AsyncMessage::handle_async`].
-pub type AsyncHandlerFuture<'a, Ok, Reject> =
-    Pin<Box<dyn Future<Output = ReplyOutcome<Ok, Reject>> + Send + 'a>>;
+/// Success payload type (`Ok`) returned when `A` handles synchronous message `M`.
+pub type ReplyOk<A, M> = <<A as Message<M>>::Reply as Reply>::Ok;
 
-/// Boxed `!Send` local future returned by [`LocalAsyncMessage::handle_local_async`].
-pub type LocalAsyncHandlerFuture<'a, Ok, Reject> =
-    Pin<Box<dyn Future<Output = ReplyOutcome<Ok, Reject>> + 'a>>;
+/// Business rejection type (`Reject`) returned when `A` handles synchronous message `M`.
+pub type ReplyReject<A, M> = <<A as Message<M>>::Reply as Reply>::Reject;
+
+/// Success payload type (`Ok`) returned when `A` handles asynchronous message `M`.
+pub type AsyncReplyOk<A, M> = <<A as AsyncMessage<M>>::Reply as Reply>::Ok;
+
+/// Business rejection type (`Reject`) returned when `A` handles asynchronous message `M`.
+pub type AsyncReplyReject<A, M> = <<A as AsyncMessage<M>>::Reply as Reply>::Reject;
+
+/// Success payload type (`Ok`) returned when `A` handles pinned local-async message `M`.
+pub type LocalAsyncReplyOk<A, M> = <<A as LocalAsyncMessage<M>>::Reply as Reply>::Ok;
+
+/// Business rejection type (`Reject`) returned when `A` handles pinned local-async message `M`.
+pub type LocalAsyncReplyReject<A, M> = <<A as LocalAsyncMessage<M>>::Reply as Reply>::Reject;
 
 /// Asynchronous message escape hatch for Tier A (`Shared`) actors (`Self: Send`).
 ///
 /// Checked out onto a Tokio task with ownership of `Self`, ensuring async I/O
 /// never blocks synchronous hot workers and requires zero self-referential `unsafe`.
 pub trait AsyncMessage<M: Send + 'static>: Actor + Send {
-    /// Business success reply type.
-    type Ok: Send + 'static;
-
-    /// Expected business rejection type.
-    type Reject: std::fmt::Debug + Send + 'static;
+    /// Reply returned to callers.
+    type Reply: Reply;
 
     /// Handles a single message asynchronously.
-    fn handle_async<'a>(
-        &'a mut self,
+    fn handle_async(
+        &mut self,
         msg: M,
-        ctx: &'a mut AsyncContext<Self, Self::Ok, Self::Reject>,
-    ) -> AsyncHandlerFuture<'a, Self::Ok, Self::Reject>;
+        ctx: &mut AsyncContext<Self, Self::Reply>,
+    ) -> impl Future<Output = Self::Reply> + Send;
 }
 
 /// Asynchronous message escape hatch for Tier B (`Pinned`) actors (`Self` may be `!Send`).
@@ -817,18 +939,15 @@ pub trait AsyncMessage<M: Send + 'static>: Actor + Send {
 /// Driven on the target pinned shard's `tokio::task::LocalSet`, permitting both
 /// `!Send` actor state (e.g. `Rc<RefCell<...>>`) and `!Send` futures held across `.await`.
 pub trait LocalAsyncMessage<M: Send + 'static>: Actor {
-    /// Business success reply type.
-    type Ok: Send + 'static;
-
-    /// Expected business rejection type.
-    type Reject: std::fmt::Debug + Send + 'static;
+    /// Reply returned to callers.
+    type Reply: Reply;
 
     /// Handles a single message asynchronously on the actor's pinned core `LocalSet`.
-    fn handle_local_async<'a>(
-        &'a mut self,
+    fn handle_local_async(
+        &mut self,
         msg: M,
-        ctx: &'a mut AsyncContext<Self, Self::Ok, Self::Reject>,
-    ) -> LocalAsyncHandlerFuture<'a, Self::Ok, Self::Reject>;
+        ctx: &mut AsyncContext<Self, Self::Reply>,
+    ) -> impl Future<Output = Self::Reply>;
 }
 
 /// Output returned by an [`Envelope::dispatch_async`] or
@@ -947,14 +1066,12 @@ where
     A: Message<M>,
     M: Send + 'static,
 {
-    struct UnwindGuard<'a, A: Actor, Ok: Send + 'static, Reject: Send + 'static> {
-        ctx: Context<'a, A, Ok, Reject>,
+    struct UnwindGuard<'a, A: Actor, R: Reply> {
+        ctx: Context<'a, A, R>,
         completed: bool,
     }
 
-    impl<A: Actor, Ok: Send + 'static, Reject: Send + 'static> Drop
-        for UnwindGuard<'_, A, Ok, Reject>
-    {
+    impl<A: Actor, R: Reply> Drop for UnwindGuard<'_, A, R> {
         fn drop(&mut self) {
             if !self.completed
                 && let Some(ticket) = self.ctx.ticket.take()
@@ -966,7 +1083,7 @@ where
         }
     }
 
-    let mut guard = UnwindGuard {
+    let mut guard = UnwindGuard::<A, A::Reply> {
         ctx: Context {
             base: base.reborrow(),
             ticket: reply.map(RawReplyHandle::into_ticket),
@@ -974,7 +1091,7 @@ where
         completed: false,
     };
 
-    let out = <A as Message<M>>::handle(actor, msg, &mut guard.ctx);
+    let out = <A as Message<M>>::handle(actor, msg, &mut guard.ctx).into_outcome();
     guard.completed = true;
 
     if let Some(fault) = guard.ctx.base.take_fault() {
@@ -1033,8 +1150,11 @@ where
 {
     Box::pin(async move {
         let mut actor = PanicSafeActorDrop(Some(actor));
-        let mut ctx = AsyncContext::new(pid, sender, reply.map(RawReplyHandle::into_ticket));
-        let out = <A as AsyncMessage<M>>::handle_async(actor.as_mut(), msg, &mut ctx).await;
+        let mut ctx =
+            AsyncContext::<A, A::Reply>::new(pid, sender, reply.map(RawReplyHandle::into_ticket));
+        let out = <A as AsyncMessage<M>>::handle_async(actor.as_mut(), msg, &mut ctx)
+            .await
+            .into_outcome();
         let (result, stop_requested) = ctx.finish(out);
         AsyncStepOutput {
             actor: actor.take(),
@@ -1059,9 +1179,14 @@ where
 {
     Box::pin(async move {
         let mut actor = PanicSafeActorDrop(Some(actor));
-        let mut ctx = AsyncContext::new(pid, sender, reply.map(RawReplyHandle::into_ticket));
-        let out =
-            <A as LocalAsyncMessage<M>>::handle_local_async(actor.as_mut(), msg, &mut ctx).await;
+        let mut ctx = AsyncContext::<A, A::Reply>::new(
+            pid,
+            sender,
+            reply.map(RawReplyHandle::into_ticket),
+        );
+        let out = <A as LocalAsyncMessage<M>>::handle_local_async(actor.as_mut(), msg, &mut ctx)
+            .await
+            .into_outcome();
         let (result, stop_requested) = ctx.finish(out);
         AsyncStepOutput {
             actor: actor.take(),

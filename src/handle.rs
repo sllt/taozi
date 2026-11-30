@@ -24,7 +24,10 @@ use crate::scheduler::{
     current_actor_id_and_shard, current_actor_id_for_boot, is_current_actor,
 };
 use crate::system::WeakSystemInner;
-use crate::traits::{Actor, PackAsyncEnvelope, PackEnvelope, PackLocalAsyncEnvelope};
+use crate::traits::{
+    Actor, AsyncReplyOk, AsyncReplyReject, LocalAsyncReplyOk, LocalAsyncReplyReject,
+    PackAsyncEnvelope, PackEnvelope, PackLocalAsyncEnvelope, ReplyOk, ReplyReject,
+};
 
 /// Object-safe delivery endpoint shared by Tier A (`SharedProcess<A>`) and
 /// Tier B (`PinnedInboxBridge<A>`).
@@ -292,9 +295,9 @@ impl<A: Actor> ActorPid<A> {
     ///
     /// # Errors
     ///
-    /// Returns [`CallError<M, A::Reject>`] on self-call, send error, business
+    /// Returns [`CallError<M, ReplyReject<A, M>>`] on self-call, send error, business
     /// rejection, or infrastructure failure.
-    pub async fn call<M>(&self, msg: M) -> Result<A::Ok, CallError<M, A::Reject>>
+    pub async fn call<M>(&self, msg: M) -> Result<ReplyOk<A, M>, CallError<M, ReplyReject<A, M>>>
     where
         A: PackEnvelope<M>,
         M: Send + 'static,
@@ -305,7 +308,7 @@ impl<A: Actor> ActorPid<A> {
         let Some(sys) = self.sys.upgrade() else {
             return Err(CallError::Send(SendError::SystemShutdown(msg)));
         };
-        let (fut, raw_reply) = sys.call_pool.alloc::<A::Ok, A::Reject>();
+        let (fut, raw_reply) = sys.call_pool.alloc::<ReplyOk<A, M>, ReplyReject<A, M>>();
         if let Err((err, returned_reply)) =
             self.try_send_internal(msg, Some(raw_reply), capture_local_sender())
         {
@@ -330,7 +333,7 @@ impl<A: Actor> ActorPid<A> {
         &self,
         msg: M,
         timeout: Duration,
-    ) -> Result<A::Ok, CallError<M, A::Reject>>
+    ) -> Result<ReplyOk<A, M>, CallError<M, ReplyReject<A, M>>>
     where
         A: PackEnvelope<M>,
         M: Send + 'static,
@@ -341,7 +344,7 @@ impl<A: Actor> ActorPid<A> {
         let Some(sys) = self.sys.upgrade() else {
             return Err(CallError::Send(SendError::SystemShutdown(msg)));
         };
-        let (fut, raw_reply) = sys.call_pool.alloc::<A::Ok, A::Reject>();
+        let (fut, raw_reply) = sys.call_pool.alloc::<ReplyOk<A, M>, ReplyReject<A, M>>();
         if let Err((err, returned_reply)) =
             self.try_send_internal(msg, Some(raw_reply), capture_local_sender())
         {
@@ -364,9 +367,12 @@ impl<A: Actor> ActorPid<A> {
     ///
     /// # Errors
     ///
-    /// Returns [`CallError<M, A::Reject>`] on self-call, send error, rejection, or failure.
+    /// Returns [`CallError<M, AsyncReplyReject<A, M>>`] on self-call, send error, rejection, or failure.
     #[allow(clippy::missing_panics_doc)]
-    pub async fn call_async<M>(&self, msg: M) -> Result<A::Ok, CallError<M, A::Reject>>
+    pub async fn call_async<M>(
+        &self,
+        msg: M,
+    ) -> Result<AsyncReplyOk<A, M>, CallError<M, AsyncReplyReject<A, M>>>
     where
         A: PackAsyncEnvelope<M>,
         M: Send + 'static,
@@ -377,7 +383,9 @@ impl<A: Actor> ActorPid<A> {
         let Some(sys) = self.sys.upgrade() else {
             return Err(CallError::Send(SendError::SystemShutdown(msg)));
         };
-        let (fut, raw_reply) = sys.call_pool.alloc::<A::Ok, A::Reject>();
+        let (fut, raw_reply) = sys
+            .call_pool
+            .alloc::<AsyncReplyOk<A, M>, AsyncReplyReject<A, M>>();
         let mut msg_slot = Some(msg);
         let mut pack = || A::pack_async(msg_slot.take().expect("pack once"));
         let res = self.fast_target.with_endpoint(|ep| {
@@ -411,9 +419,12 @@ impl<A: Actor> ActorPid<A> {
     ///
     /// # Errors
     ///
-    /// Returns [`CallError<M, A::Reject>`] on self-call, send error, rejection, or failure.
+    /// Returns [`CallError<M, LocalAsyncReplyReject<A, M>>`] on self-call, send error, rejection, or failure.
     #[allow(clippy::missing_panics_doc)]
-    pub async fn call_local_async<M>(&self, msg: M) -> Result<A::Ok, CallError<M, A::Reject>>
+    pub async fn call_local_async<M>(
+        &self,
+        msg: M,
+    ) -> Result<LocalAsyncReplyOk<A, M>, CallError<M, LocalAsyncReplyReject<A, M>>>
     where
         A: PackLocalAsyncEnvelope<M>,
         M: Send + 'static,
@@ -424,7 +435,9 @@ impl<A: Actor> ActorPid<A> {
         let Some(sys) = self.sys.upgrade() else {
             return Err(CallError::Send(SendError::SystemShutdown(msg)));
         };
-        let (fut, raw_reply) = sys.call_pool.alloc::<A::Ok, A::Reject>();
+        let (fut, raw_reply) = sys
+            .call_pool
+            .alloc::<LocalAsyncReplyOk<A, M>, LocalAsyncReplyReject<A, M>>();
         let mut msg_slot = Some(msg);
         let mut pack = || A::pack_local_async(msg_slot.take().expect("pack once"));
         let res = self.fast_target.with_endpoint(|ep| {
@@ -464,7 +477,7 @@ impl<A: Actor> ActorPid<A> {
         &self,
         msg: M,
         timeout: Duration,
-    ) -> Result<A::Ok, CallError<M, A::Reject>>
+    ) -> Result<LocalAsyncReplyOk<A, M>, CallError<M, LocalAsyncReplyReject<A, M>>>
     where
         A: PackLocalAsyncEnvelope<M>,
         M: Send + 'static,
@@ -475,7 +488,9 @@ impl<A: Actor> ActorPid<A> {
         let Some(sys) = self.sys.upgrade() else {
             return Err(CallError::Send(SendError::SystemShutdown(msg)));
         };
-        let (fut, raw_reply) = sys.call_pool.alloc::<A::Ok, A::Reject>();
+        let (fut, raw_reply) = sys
+            .call_pool
+            .alloc::<LocalAsyncReplyOk<A, M>, LocalAsyncReplyReject<A, M>>();
         let mut msg_slot = Some(msg);
         let mut pack = || A::pack_local_async(msg_slot.take().expect("pack once"));
         let res = self.fast_target.with_endpoint(|ep| {
@@ -520,7 +535,7 @@ impl<A: Actor> ActorPid<A> {
     }
 
     /// Converts this typed handle into a polymorphic request-response [`ReplyRecipient`].
-    pub fn reply_recipient<M>(&self) -> ReplyRecipient<M, A::Ok, A::Reject>
+    pub fn reply_recipient<M>(&self) -> ReplyRecipient<M, ReplyOk<A, M>, ReplyReject<A, M>>
     where
         A: PackEnvelope<M>,
         M: Send + 'static,
@@ -880,8 +895,8 @@ impl<A: Actor> ActorRef<A> {
     ///
     /// # Errors
     ///
-    /// Returns [`CallError<M, A::Reject>`] on missing path, self-call, rejection, or failure.
-    pub async fn call<M>(&self, mut msg: M) -> Result<A::Ok, CallError<M, A::Reject>>
+    /// Returns [`CallError<M, ReplyReject<A, M>>`] on missing path, self-call, rejection, or failure.
+    pub async fn call<M>(&self, mut msg: M) -> Result<ReplyOk<A, M>, CallError<M, ReplyReject<A, M>>>
     where
         A: PackEnvelope<M>,
         M: Send + 'static,
@@ -901,7 +916,7 @@ impl<A: Actor> ActorRef<A> {
                 return Err(CallError::SelfCall);
             }
             let old_id = pid.pid().id;
-            let (fut, raw_reply) = sys.call_pool.alloc::<A::Ok, A::Reject>();
+            let (fut, raw_reply) = sys.call_pool.alloc::<ReplyOk<A, M>, ReplyReject<A, M>>();
             match pid.try_send_kind(msg, Some(raw_reply), sender.clone(), true) {
                 Ok(()) => {
                     let _wait_guard = WaitEdgeGuard::enter(
@@ -935,7 +950,7 @@ impl<A: Actor> ActorRef<A> {
         &self,
         msg: M,
         timeout: Duration,
-    ) -> Result<A::Ok, CallError<M, A::Reject>>
+    ) -> Result<ReplyOk<A, M>, CallError<M, ReplyReject<A, M>>>
     where
         A: PackEnvelope<M>,
         M: Send + 'static,
@@ -950,8 +965,11 @@ impl<A: Actor> ActorRef<A> {
     ///
     /// # Errors
     ///
-    /// Returns [`CallError<M, A::Reject>`] on missing path, self-call, rejection, or failure.
-    pub async fn call_async<M>(&self, mut msg: M) -> Result<A::Ok, CallError<M, A::Reject>>
+    /// Returns [`CallError<M, AsyncReplyReject<A, M>>`] on missing path, self-call, rejection, or failure.
+    pub async fn call_async<M>(
+        &self,
+        mut msg: M,
+    ) -> Result<AsyncReplyOk<A, M>, CallError<M, AsyncReplyReject<A, M>>>
     where
         A: PackAsyncEnvelope<M>,
         M: Send + 'static,
@@ -971,7 +989,9 @@ impl<A: Actor> ActorRef<A> {
                 return Err(CallError::SelfCall);
             }
             let old_id = pid.pid().id;
-            let (fut, raw_reply) = sys.call_pool.alloc::<A::Ok, A::Reject>();
+            let (fut, raw_reply) = sys
+                .call_pool
+                .alloc::<AsyncReplyOk<A, M>, AsyncReplyReject<A, M>>();
             match pid.try_send_async_kind(msg, Some(raw_reply), sender.clone(), true) {
                 Ok(()) => {
                     let _wait_guard = WaitEdgeGuard::enter(
@@ -1000,8 +1020,11 @@ impl<A: Actor> ActorRef<A> {
     ///
     /// # Errors
     ///
-    /// Returns [`CallError<M, A::Reject>`] on missing path, self-call, rejection, or failure.
-    pub async fn call_local_async<M>(&self, mut msg: M) -> Result<A::Ok, CallError<M, A::Reject>>
+    /// Returns [`CallError<M, LocalAsyncReplyReject<A, M>>`] on missing path, self-call, rejection, or failure.
+    pub async fn call_local_async<M>(
+        &self,
+        mut msg: M,
+    ) -> Result<LocalAsyncReplyOk<A, M>, CallError<M, LocalAsyncReplyReject<A, M>>>
     where
         A: PackLocalAsyncEnvelope<M>,
         M: Send + 'static,
@@ -1021,7 +1044,9 @@ impl<A: Actor> ActorRef<A> {
                 return Err(CallError::SelfCall);
             }
             let old_id = pid.pid().id;
-            let (fut, raw_reply) = sys.call_pool.alloc::<A::Ok, A::Reject>();
+            let (fut, raw_reply) = sys
+                .call_pool
+                .alloc::<LocalAsyncReplyOk<A, M>, LocalAsyncReplyReject<A, M>>();
             match pid.try_send_local_async_kind(msg, Some(raw_reply), sender.clone(), true) {
                 Ok(()) => {
                     let _wait_guard = WaitEdgeGuard::enter(
